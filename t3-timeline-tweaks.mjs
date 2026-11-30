@@ -220,7 +220,7 @@ const PATCHES = [
   },
   {
     name: "tool-call group grows with its content instead of scrolling past min(18rem, 50dvh)",
-    re: new RegExp(`(let ${ID}=)\`calc\\(min\\(18rem, 50dvh\\) \\+ \\$\\{${ID}\\}px\\)\``, "g"),
+    re: new RegExp(`(let ${ID}=)\`calc\\(min\\(18rem, 50dvh\\) \\+ \\$\\{[^}\`]+\\}px\\)\``, "g"),
     to: (_, head) => `${head}\`none\``,
     count: 1,
   },
