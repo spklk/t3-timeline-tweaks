@@ -18,6 +18,7 @@ const LABEL = "local.t3-timeline-tweaks";
 const PLIST = path.join(os.homedir(), "Library/LaunchAgents", `${LABEL}.plist`);
 const LOG = path.join(os.homedir(), "Library/Logs/t3-timeline-tweaks.log");
 const LAST_RESTART = path.join(os.homedir(), "Library/Logs/t3-timeline-tweaks.last-restart");
+const LAST_ERROR = path.join(os.homedir(), "Library/Logs/t3-timeline-tweaks.last-error");
 const MARKER = "/*t3xt*/";
 const ID = "[\\w$]+";
 
@@ -402,11 +403,21 @@ function apply({ quiet }) {
   try {
     patched = Buffer.from(patchText(archive.text), "utf8");
   } catch (error) {
-    // Notify once per version instead of on every scheduled run.
-    const flag = path.join(BACKUP_DIR, `.failed-${version}`);
-    if (quiet && fs.existsSync(flag)) return;
-    fs.mkdirSync(BACKUP_DIR, { recursive: true });
-    fs.writeFileSync(flag, error.message);
+    if (!quiet || process.env.T3_PULLED) throw error;
+    const pulled = pullFix();
+    if (pulled === "updated") {
+      // The fix changes PATCHES, which this process already loaded, so run the pulled script instead.
+      try {
+        execFileSync(process.execPath, [fileURLToPath(import.meta.url), "apply", "--quiet"], {
+          stdio: "inherit",
+          env: { ...process.env, T3_PULLED: "1" },
+        });
+      } catch (child) {
+        process.exit(child.status ?? 1);
+      }
+      return;
+    }
+    if (pulled === "current") error.message = `No fix published yet for T3 ${version}; it will retry automatically. ${error.message}`;
     throw error;
   }
 
@@ -435,8 +446,49 @@ function apply({ quiet }) {
     throw new Error("Verification of patched archive failed");
   }
   fs.renameSync(tmp, ASAR);
+  fs.rmSync(LAST_ERROR, { force: true });
   log(`Patched ${version} (${archive.name}). Restart T3 Code to apply.`);
   if (quiet) restartAfterPatch(version);
+}
+
+// Fast-forwards this clone to its upstream: "updated", "current", or "failed" (offline, local edits in
+// the way, diverged history). Never merges or overwrites. Skipped as root, which would leave root-owned files.
+function pullFix() {
+  if (process.getuid?.() === 0) return "failed";
+  const git = (...args) =>
+    execFileSync("git", ["-C", HERE, ...args], {
+      encoding: "utf8",
+      timeout: 60_000,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+    }).trim();
+  try {
+    const before = git("rev-parse", "HEAD");
+    git("pull", "--ff-only", "--quiet");
+    const after = git("rev-parse", "HEAD");
+    if (after === before) return "current";
+    log(`Pulled ${before.slice(0, 7)}..${after.slice(0, 7)}; applying again.`);
+    return "updated";
+  } catch (error) {
+    log(`Auto-pull failed: ${(error.stderr || error.message).trim().split("\n")[0]}`);
+    return "failed";
+  }
+}
+
+// True when this error for this T3 version was already notified; otherwise records it.
+function alreadyNotified(message) {
+  let version = "unknown";
+  try {
+    version = appVersion();
+  } catch {}
+  const key = `${version}\n${message}`;
+  try {
+    if (fs.readFileSync(LAST_ERROR, "utf8") === key) return true;
+  } catch {}
+  try {
+    fs.writeFileSync(LAST_ERROR, key);
+  } catch {}
+  return false;
 }
 
 function restartAfterPatch(version) {
@@ -588,6 +640,6 @@ try {
         : "\nThe app directory is not writable. Re-run with sudo (e.g. sudo -E node ...) for system installs such as /opt.";
   }
   log(`ERROR: ${error.message}`);
-  if (quiet) notify(`Patch failed: ${error.message}`);
+  if (quiet && IS_MAC && !alreadyNotified(error.message)) notify(`Patch failed: ${error.message}`);
   process.exit(1);
 }

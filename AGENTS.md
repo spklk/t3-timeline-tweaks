@@ -78,7 +78,11 @@ node t3-timeline-tweaks.mjs install-agent
 ```
 
 This installs a LaunchAgent that runs `apply --quiet` whenever `app.asar` changes, at login and every
-30 minutes. Failures show a macOS notification. Log: `~/Library/Logs/t3-timeline-tweaks.log`.
+30 minutes. Failures show a macOS notification once per T3 version and error (the last one is kept in
+`~/Library/Logs/t3-timeline-tweaks.last-error`); every failed run is still logged. Log: `~/Library/Logs/t3-timeline-tweaks.log`.
+When a patch stops matching, `apply --quiet` (every re-apply job, all platforms) first runs
+`git pull --ff-only` in this clone and, if that brought a fix, applies again with it. The pull never
+merges or overwrites local edits; if it can't fast-forward it logs why and the notification stays.
 When it patches a T3 that started less than 2 minutes ago (just relaunched by its updater), it quits
 and reopens T3 itself; macOS may ask once to allow `node` to control T3 Code. An older T3 may be running
 sessions, so it shows a "Restart now" / "Later" dialog instead. A manual `apply` never restarts T3. A
