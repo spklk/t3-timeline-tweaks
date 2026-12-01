@@ -70,8 +70,8 @@ const PATCHES = [
   {
     name: "'Worked for …' header shows expanded turns as open, so one click collapses them",
     skip: COLLAPSE.has("turns"),
-    re: new RegExp(`expanded:(${ID})\\.expandedRunIds\\?\\.has\\((${ID})\\.runId\\)\\?\\?!1`, "g"),
-    to: (_, state, fold) => `expanded:!${state}.expandedRunIds?.has(${fold}.runId)`,
+    re: new RegExp(`(runId:${ID}\\.runId,label:${ID}\\.label,expanded:)(${ID})(\\}\\)\\}if\\()`, "g"),
+    to: (_, prefix, fold, suffix) => `${prefix}!${fold}${suffix}`,
     count: 1,
   },
   {
