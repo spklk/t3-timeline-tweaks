@@ -180,7 +180,8 @@ To update them:
    files can be ignored). Open the `out/apps/server/dist/client/assets/*.js` file that contains `expandedWorkGroupIds`.
 2. For each failing patch, find its anchor string, look at the new code around it, and adjust `re` and `count`.
    If the feature disappeared upstream, drop the patch.
-3. Test on a copy only, so the real app and backup stay untouched:
+3. Test on a copy only, so the real app and backup stay untouched (carry the user's `T3_*` options
+   from step 5 too, since combinations like `T3_TOOLS=small,box,short` use more of the byte budget):
 
    ```sh
    cp "<app.asar>" /tmp/t3x/app.asar
@@ -188,11 +189,16 @@ To update them:
    npx -y @electron/asar extract /tmp/t3x/app.asar /tmp/t3x/patched
    cp /tmp/t3x/patched/apps/server/dist/client/assets/ReadOnlyThreadTimeline-*.js /tmp/t3x/check.mjs
    node --check /tmp/t3x/check.mjs
+   rm -rf /tmp/t3x
    ```
 
 4. The patched bundle must not be larger than the original (the script reports `grew by N bytes`). Keep
    replacements no longer than what they replace.
-5. Apply for real, have the user restart T3 Code and check section 4. A manual `apply` must carry the
-   same `T3_*` options as the re-apply job (macOS: `EnvironmentVariables` in
-   `~/Library/LaunchAgents/local.t3-timeline-tweaks.plist`), or the user gets the defaults. Update "Last verified against" in
-   `README.md`.
+5. Apply for real, have the user restart T3 Code and check section 4. **Before running a manual `apply`,
+   read the re-apply job's `T3_*` options** (macOS: `EnvironmentVariables` in
+   `~/Library/LaunchAgents/local.t3-timeline-tweaks.plist`) and pass every one of them — running bare
+   `apply` overwrites `app.asar` with defaults and marks it patched, so the re-apply job will not
+   restore the user's options on its own. Update "Last verified against" in `README.md`.
+6. If this clone has push access to the upstream repo, commit and push the updated script and `README.md`
+   to `main` (uncommitted edits also block future `git pull --ff-only` runs, and pushing triggers the
+   release workflow so re-apply jobs pick up the fix).

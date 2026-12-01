@@ -70,8 +70,9 @@ const PATCHES = [
   {
     name: "'Worked for …' header shows expanded turns as open, so one click collapses them",
     skip: COLLAPSE.has("turns"),
-    re: new RegExp(`(runId:${ID}\\.runId,label:${ID}\\.label,expanded:)(${ID})(\\}\\)\\}if\\()`, "g"),
-    to: (_, prefix, fold, suffix) => `${prefix}!${fold}${suffix}`,
+    // Inverts the shared fold state, which also feeds historyEndOrdinal (where the history gap goes).
+    re: new RegExp(`(let ${ID}=)(${ID}\\.expandedRunIds\\?\\.has\\(${ID}\\.runId\\))\\?\\?!1,`, "g"),
+    to: (_, head, has) => `${head}!${has},`,
     count: 1,
   },
   {
@@ -223,6 +224,14 @@ const PATCHES = [
     name: "tool-call group grows with its content instead of scrolling past min(18rem, 50dvh)",
     re: new RegExp(`(let ${ID}=)\`calc\\(min\\(18rem, 50dvh\\) \\+ \\$\\{[^}\`]+\\}px\\)\``, "g"),
     to: (_, head) => `${head}\`none\``,
+    count: 1,
+  },
+  {
+    name: "tool-call group's 'fits' check ignores its own state, so the uncapped height cannot loop (React error #185)",
+    // Upstream's 48px hysteresis relies on the cap growing when the group fits; with no cap,
+    // overflow of 1-48px would flip the flag on every render.
+    re: new RegExp(`(let (${ID})=${ID}\\.scrollHeight-${ID}\\.clientHeight;${ID}\\(\\2<=)\\(${ID}\\?0:${ID}\\)\\)`, "g"),
+    to: (_, head) => `${head}0)`,
     count: 1,
   },
   {
