@@ -228,10 +228,13 @@ const PATCHES = [
   },
   {
     name: "tool-call group's 'fits' check ignores its own state, so the uncapped height cannot loop (React error #185)",
-    // Upstream's 48px hysteresis relies on the cap growing when the group fits; with no cap,
-    // overflow of 1-48px would flip the flag on every render.
-    re: new RegExp(`(let (${ID})=${ID}\\.scrollHeight-${ID}\\.clientHeight;${ID}\\(\\2<=)\\(${ID}\\?0:${ID}\\)\\)`, "g"),
-    to: (_, head) => `${head}0)`,
+    // With no cap, hysteresis can flip the flag on every render. Keep the smaller threshold
+    // (0 on older builds, 1 on newer ones to tolerate rounding) regardless of the previous state.
+    re: new RegExp(
+      `(let (${ID})=(${ID})\\.scrollHeight-\\3\\.clientHeight;${ID}\\(\\2<=)\\(${ID}\\?(?:(0):${ID}|(1):47)\\)\\)`,
+      "g",
+    ),
+    to: (_, head, _overflow, _element, zero, one) => `${head}${zero ?? one})`,
     count: 1,
   },
   {
