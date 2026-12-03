@@ -19,6 +19,7 @@ const PLIST = path.join(os.homedir(), "Library/LaunchAgents", `${LABEL}.plist`);
 const LOG = path.join(os.homedir(), "Library/Logs/t3-timeline-tweaks.log");
 const LAST_RESTART = path.join(os.homedir(), "Library/Logs/t3-timeline-tweaks.last-restart");
 const LAST_ERROR = path.join(os.homedir(), "Library/Logs/t3-timeline-tweaks.last-error");
+const LAST_CHECKER = path.join(os.homedir(), "Library/Logs/t3-timeline-tweaks.last-checker");
 const MARKER = "/*t3xt*/";
 const ID = "[\\w$]+";
 
@@ -78,18 +79,22 @@ const PATCHES = [
   {
     name: "thought and tool rows start expanded (Set now tracks rows flipped from the default)",
     skip: COLLAPSE.has("thinking") && COLLAPSE.has("rows"),
-    re: new RegExp(`\\(\\)=>(${ID})\\?\\.state\\.expandedEntries\\.has\\((${ID})\\.id\\)\\?\\?!1`, "g"),
-    to: (_, view, entry) => `()=>${view}?.state.expandedEntries.has(${entry}.id)!==(${rowsOpen(entry)})`,
+    // The row's Set is picked once (thread view state, else the work-group state) and read in a lazy initializer.
+    re: new RegExp(
+      `(${ID}\\?\\.state\\.expandedEntries\\?\\?${ID}\\.workGroupViewState\\.expandedEntries,${ID};[^;]*?\\(\\)=>)(${ID})\\.has\\((${ID})\\.id\\)`,
+      "g",
+    ),
+    to: (_, head, set, entry) => `${head}${set}.has(${entry}.id)!==(${rowsOpen(entry)})`,
     count: 1,
   },
   {
     name: "row toggle records flips from the default, so a manual collapse survives remounts",
     skip: COLLAPSE.has("thinking") && COLLAPSE.has("rows"),
     re: new RegExp(
-      `(${ID})\\?(${ID})\\.state\\.expandedEntries\\.add\\((${ID})\\.id\\):\\2\\.state\\.expandedEntries\\.delete\\(\\3\\.id\\)`,
+      `(onToggleEntry\\?\\.\\(\\),)(${ID})\\?(${ID})\\.add\\((${ID})\\.id\\):\\3\\.delete\\(\\4\\.id\\)`,
       "g",
     ),
-    to: (m, open, _view, entry) => `${open}!==(${rowsOpen(entry)})${m.slice(open.length)}`,
+    to: (m, head, open, _set, entry) => `${head}${open}!==(${rowsOpen(entry)})${m.slice(head.length + open.length)}`,
     count: 1,
   },
   {
@@ -465,15 +470,16 @@ function apply({ quiet }) {
 
 // Fast-forwards this clone to its upstream: "updated", "current", or "failed" (offline, local edits in
 // the way, diverged history). Never merges or overwrites. Skipped as root, which would leave root-owned files.
+const git = (...args) =>
+  execFileSync("git", ["-C", HERE, ...args], {
+    encoding: "utf8",
+    timeout: 60_000,
+    stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+  }).trim();
+
 function pullFix() {
   if (process.getuid?.() === 0) return "failed";
-  const git = (...args) =>
-    execFileSync("git", ["-C", HERE, ...args], {
-      encoding: "utf8",
-      timeout: 60_000,
-      stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
-    }).trim();
   try {
     const before = git("rev-parse", "HEAD");
     git("pull", "--ff-only", "--quiet");
@@ -485,6 +491,32 @@ function pullFix() {
     log(`Auto-pull failed: ${(error.stderr || error.message).trim().split("\n")[0]}`);
     return "failed";
   }
+}
+
+// A nightly checker (GitHub workflow) may record its scheduled runs on this clone's t3-nightly-state branch.
+// Every 3 h at most, warn once when its last scheduled run is over 8 h old: GitHub can stop a schedule
+// silently, and then new T3 nightlies break the patch unnoticed. Clones without that branch skip this.
+function checkNightlyChecker() {
+  if (!IS_MAC || process.getuid?.() === 0) return;
+  let warned = "";
+  try {
+    if (Date.now() - fs.statSync(LAST_CHECKER).mtimeMs < 3 * 3600_000) return;
+    warned = fs.readFileSync(LAST_CHECKER, "utf8");
+  } catch {}
+  fs.writeFileSync(LAST_CHECKER, warned);
+  let last;
+  try {
+    git("fetch", "--quiet", "origin", "+refs/heads/t3-nightly-state:refs/remotes/origin/t3-nightly-state");
+    last = JSON.parse(git("show", "origin/t3-nightly-state:.t3-nightly-state.json")).lastScheduledAt;
+  } catch {
+    return;
+  }
+  const hours = (Date.now() - Date.parse(last)) / 3600_000;
+  if (!last || !(hours > 8) || warned === last) return;
+  const message = `The nightly checker last ran on schedule ${Math.round(hours)} h ago; new T3 builds go unchecked. Disable and re-enable its GitHub workflow.`;
+  log(`WARNING: ${message}`);
+  notify(message);
+  fs.writeFileSync(LAST_CHECKER, last);
 }
 
 // True when this error for this T3 version was already notified; otherwise records it.
@@ -642,6 +674,11 @@ if (!commands[cmd]) {
   process.exit(1);
 }
 try {
+  if (cmd === "apply" && quiet) {
+    try {
+      checkNightlyChecker();
+    } catch {}
+  }
   commands[cmd]();
 } catch (error) {
   if (["EPERM", "EACCES", "EBUSY"].includes(error.code)) {
