@@ -196,6 +196,10 @@ To update them:
    rm -rf /tmp/t3x
    ```
 
+   To try more option sets quickly without writing anything, `T3_DRY_RUN_OUT=/tmp/t3x/check.mjs node
+   t3-timeline-tweaks.mjs dry-run` writes the patched bundle for `node --check`. The repo's nightly checker
+   (`scripts/check-t3-nightly.mjs`, if present) runs this for a covering set of option combinations.
+
 4. The patched bundle must not be larger than the original (the script reports `grew by N bytes`). Keep
    replacements no longer than what they replace.
 5. Apply for real, have the user restart T3 Code and check section 4. **Before running a manual `apply`,

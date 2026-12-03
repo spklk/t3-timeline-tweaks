@@ -661,7 +661,9 @@ const commands = {
   "dry-run": () => {
     const { text } = readArchive(ASAR);
     if (text.includes(MARKER)) return log("Already patched; run restore first to dry-run against the original.");
-    patchText(text);
+    const out = patchText(text);
+    // T3_DRY_RUN_OUT=<file.mjs> writes the patched bundle there, for `node --check`.
+    if (process.env.T3_DRY_RUN_OUT) fs.writeFileSync(process.env.T3_DRY_RUN_OUT, out);
     log("All patches match.");
   },
   restore,
