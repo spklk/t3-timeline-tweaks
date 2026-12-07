@@ -89,9 +89,11 @@ sessions, so it shows a "Restart now" / "Later" dialog instead. A manual `apply`
 second restart within a minute (the time is kept in `~/Library/Logs/t3-timeline-tweaks.last-restart`)
 also shows the dialog, so it cannot loop.
 
-If this clone's `origin` runs a nightly checker (a GitHub workflow that records its scheduled runs on a
-`t3-nightly-state` branch), the agent also warns once when that schedule has not run for over 24 hours.
-GitHub can stop a schedule silently; disabling and re-enabling the workflow re-registers it.
+If this clone's `origin` runs a nightly checker (a GitHub workflow that records its results on a
+`t3-nightly-state` branch), the agent also warns when the checker finds that a nightly newer than the
+installed T3 breaks the patch, so it can be fixed (section 6) before T3 updates, and once when the
+schedule has not run for over 24 hours. GitHub can stop a schedule silently; disabling and re-enabling
+the workflow re-registers it.
 
 The agent runs the `node` binary that ran `install-agent`, and that binary needs the App Management permission
 from section 2. With Homebrew the path is version-specific: after `brew upgrade node`, grant the new
@@ -182,23 +184,26 @@ To update them:
 
 1. Extract the bundle: `npx -y @electron/asar extract "<app.asar>" /tmp/t3x/out` (errors about unpacked
    files can be ignored). Open the `out/apps/server/dist/client/assets/*.js` file that contains `expandedWorkGroupIds`.
-2. For each failing patch, find its anchor string, look at the new code around it, and adjust `re` and `count`.
+2. `dry-run` lists every failing patch at once. For each, find its anchor string, look at the new code around it, and adjust `re` and `count`.
    If the feature disappeared upstream, drop the patch.
-3. Test on a copy only, so the real app and backup stay untouched (carry the user's `T3_*` options
-   from step 5 too, since combinations like `T3_TOOLS=small,box,short` use more of the byte budget):
+3. Test without writing to the app. If `scripts/check-t3-nightly.mjs` is present, one command dry-runs
+   every option set the nightly checker covers plus the user's own (`T3_*` from the environment, else the
+   re-apply job's) and syntax-checks each patched bundle. For an install that is already patched, pass its
+   original from `backup/` instead:
 
    ```sh
-   cp "<app.asar>" /tmp/t3x/app.asar
-   T3_APP=/tmp/t3x/app.asar T3_BACKUP_DIR=/tmp/t3x/backup node t3-timeline-tweaks.mjs apply
-   npx -y @electron/asar extract /tmp/t3x/app.asar /tmp/t3x/patched
-   cp /tmp/t3x/patched/apps/server/dist/client/assets/ReadOnlyThreadTimeline-*.js /tmp/t3x/check.mjs
-   node --check /tmp/t3x/check.mjs
-   rm -rf /tmp/t3x
+   node scripts/check-t3-nightly.mjs --local "<app.asar>"
    ```
 
-   To try more option sets quickly without writing anything, `T3_DRY_RUN_OUT=/tmp/t3x/check.mjs node
-   t3-timeline-tweaks.mjs dry-run` writes the patched bundle for `node --check`. The repo's nightly checker
-   (`scripts/check-t3-nightly.mjs`, if present) runs this for a covering set of option combinations.
+   Otherwise dry-run with the user's `T3_*` options (step 5), since combinations like
+   `T3_TOOLS=small,box,short` use more of the byte budget, and syntax-check the result:
+
+   ```sh
+   T3_DRY_RUN_OUT=/tmp/t3x/check.mjs node t3-timeline-tweaks.mjs dry-run
+   node --check /tmp/t3x/check.mjs
+   ```
+
+   Then `rm -rf /tmp/t3x`.
 
 4. The patched bundle must not be larger than the original (the script reports `grew by N bytes`). Keep
    replacements no longer than what they replace.

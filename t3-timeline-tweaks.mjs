@@ -20,6 +20,7 @@ const LOG = path.join(os.homedir(), "Library/Logs/t3-timeline-tweaks.log");
 const LAST_RESTART = path.join(os.homedir(), "Library/Logs/t3-timeline-tweaks.last-restart");
 const LAST_ERROR = path.join(os.homedir(), "Library/Logs/t3-timeline-tweaks.last-error");
 const LAST_CHECKER = path.join(os.homedir(), "Library/Logs/t3-timeline-tweaks.last-checker");
+const LAST_UPCOMING = path.join(os.homedir(), "Library/Logs/t3-timeline-tweaks.last-upcoming");
 const MARKER = "/*t3xt*/";
 const ID = "[\\w$]+";
 
@@ -281,7 +282,8 @@ if (unknownThoughts.length) {
 
 // T3_APP may point at the app (bundle or install dir) or directly at app.asar.
 function asarIn(appPath) {
-  if (appPath.endsWith(".asar")) return appPath;
+  // Any file is taken as the archive itself, so backups (app.asar.<version>) work as T3_APP too.
+  if (appPath.endsWith(".asar") || fs.statSync(appPath, { throwIfNoEntry: false })?.isFile()) return appPath;
   return path.join(appPath, IS_MAC ? "Contents/Resources/app.asar" : "resources/app.asar");
 }
 
@@ -372,26 +374,24 @@ function readArchive(file) {
 
 function patchText(text) {
   let out = text;
+  // Every mismatch is collected, so one dry-run lists all the patches a new T3 build breaks.
+  const misses = [];
   if (COLLAPSE.has("ok-rows") && !COLLAPSE.has("rows")) {
     const found = [...text.matchAll(FAILED_FN_RE)];
-    if (found.length !== 1) {
-      throw new Error(
-        `T3 changed and this copy doesn't handle it. Update: git -C "${HERE}" pull, then run apply again ` +
-          `(no fix yet? see AGENTS.md section 6). T3's failed-tool check (for ok-rows) matched ${found.length}x, expected 1x.`,
-      );
-    }
-    failedFn = found[0][1];
+    if (found.length === 1) failedFn = found[0][1];
+    else misses.push(`T3's failed-tool check (for ok-rows) matched ${found.length}x, expected 1x`);
   }
   for (const p of PATCHES.filter((p) => !p.skip)) {
     if (typeof p.to !== "function") throw new Error(`Patch "${p.name}" has no replacement function.`);
     const hits = out.match(p.re)?.length ?? 0;
-    if (hits !== p.count) {
-      throw new Error(
-        `T3 changed and this copy doesn't handle it. Update: git -C "${HERE}" pull, then run apply again ` +
-          `(no fix yet? see AGENTS.md section 6). Patch "${p.name}" matched ${hits}x, expected ${p.count}x.`,
-      );
-    }
-    out = out.replace(p.re, p.to);
+    if (hits === p.count) out = out.replace(p.re, p.to);
+    else misses.push(`Patch "${p.name}" matched ${hits}x, expected ${p.count}x`);
+  }
+  if (misses.length) {
+    throw new Error(
+      `T3 changed and this copy doesn't handle it. Update: git -C "${HERE}" pull, then run apply again ` +
+        `(no fix yet? see AGENTS.md section 6). ${misses.length} mismatch${misses.length > 1 ? "es" : ""}: ${misses.join("; ")}.`,
+    );
   }
   const original = Buffer.byteLength(text);
   const patched = Buffer.byteLength(out) + Buffer.byteLength(MARKER);
@@ -498,10 +498,10 @@ function pullFix() {
   }
 }
 
-// A nightly checker (GitHub workflow) may record its scheduled runs on this clone's t3-nightly-state branch.
-// Every 3 h at most, warn once when its last scheduled run is over 24 h old: GitHub can stop a schedule
-// silently, and then new T3 nightlies break the patch unnoticed. GitHub also drops most cron slots, so
-// real gaps of 8-11 h are normal. Clones without that branch skip this.
+// A nightly checker (GitHub workflow) may record its results on this clone's t3-nightly-state branch.
+// Every 3 h at most, read them: warn about a newer T3 nightly that breaks the patch, and warn once when
+// the last scheduled run is over 24 h old (GitHub can stop a schedule silently; it also drops most cron
+// slots, so gaps of 8-11 h are normal). Clones without that branch skip this.
 function checkNightlyChecker() {
   if (!IS_MAC || process.getuid?.() === 0) return;
   let warned = "";
@@ -510,19 +510,53 @@ function checkNightlyChecker() {
     warned = fs.readFileSync(LAST_CHECKER, "utf8");
   } catch {}
   fs.writeFileSync(LAST_CHECKER, warned);
-  let last;
+  let state;
   try {
     git("fetch", "--quiet", "origin", "+refs/heads/t3-nightly-state:refs/remotes/origin/t3-nightly-state");
-    last = JSON.parse(git("show", "origin/t3-nightly-state:.t3-nightly-state.json")).lastScheduledAt;
+    state = JSON.parse(git("show", "origin/t3-nightly-state:.t3-nightly-state.json"));
   } catch {
     return;
   }
+  warnUpcoming(state);
+  const last = state.lastScheduledAt;
   const hours = (Date.now() - Date.parse(last)) / 3600_000;
   if (!last || !(hours > 24) || warned === last) return;
   const message = `The nightly checker last ran on schedule ${Math.round(hours)} h ago; new T3 builds go unchecked. Disable and re-enable its GitHub workflow.`;
   log(`WARNING: ${message}`);
   notify(message);
   fs.writeFileSync(LAST_CHECKER, last);
+}
+
+// The patch failing on the installed T3 is reported only after T3 has updated. This warns earlier: when the
+// newest nightly the checker tried is newer than the installed one and fails, once when that starts and
+// then at most daily until a nightly passes again.
+function warnUpcoming(state) {
+  const build = (version) => Number(/\.(\d+)$/.exec(version ?? "")?.[1]);
+  let newest;
+  for (const [key, result] of Object.entries(state.checked ?? {})) {
+    const tag = key.slice(key.indexOf(":") + 1);
+    if (!Array.isArray(result.failed)) continue;
+    const order = build(tag) - build(newest?.tag) || String(result.checkedAt).localeCompare(newest?.result.checkedAt);
+    if (!newest || order > 0) newest = { tag, result };
+  }
+  if (!newest) return;
+  if (!newest.result.failed.length) return fs.rmSync(LAST_UPCOMING, { force: true });
+  let installed;
+  try {
+    installed = appVersion();
+  } catch {
+    return;
+  }
+  if (!(build(newest.tag) > build(installed))) return;
+  try {
+    const { mtimeMs } = fs.statSync(LAST_UPCOMING);
+    if (fs.readFileSync(LAST_UPCOMING, "utf8") === newest.tag || Date.now() - mtimeMs < 24 * 3600_000) return;
+  } catch {}
+  const version = newest.tag.replace(/^v/, "");
+  const message = `T3 ${version} is out and breaks the patch (${newest.result.failed.length} option sets fail in the nightly checker); your T3 is still patched. Fix it before T3 updates: AGENTS.md section 6.`;
+  log(`WARNING: ${message}`);
+  notify(message);
+  fs.writeFileSync(LAST_UPCOMING, newest.tag);
 }
 
 // True when this error for this T3 version was already notified; otherwise records it.
