@@ -82,6 +82,12 @@ To keep tool activity closed but still read everything the agent wrote, collapse
 `T3_COLLAPSE=groups,thinking,rows,subagents`. Finished turns then stay open, so every text part of a
 turn stays visible.
 
+T3's own Settings → Activity → **Tool calls in chat** filters rows on top of the patch, and changes take effect
+without re-applying the patch. **Hide successful** removes commands, edits and searches that succeeded and
+keeps failed ones. **Hide all** removes them all but keeps thinking and every agent message. **Zen** also never
+folds turns, but it shows only the message T3 picks as each turn's final answer. That is the same guess that
+folds the wrong message, so the rest of the agent's text is hidden.
+
 Thought styling is set the same way with `T3_THOUGHTS`, a comma-separated list. Thoughts are always
 muted grey; the list adds the rest:
 
