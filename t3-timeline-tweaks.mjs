@@ -499,8 +499,9 @@ function pullFix() {
 }
 
 // A nightly checker (GitHub workflow) may record its scheduled runs on this clone's t3-nightly-state branch.
-// Every 3 h at most, warn once when its last scheduled run is over 8 h old: GitHub can stop a schedule
-// silently, and then new T3 nightlies break the patch unnoticed. Clones without that branch skip this.
+// Every 3 h at most, warn once when its last scheduled run is over 24 h old: GitHub can stop a schedule
+// silently, and then new T3 nightlies break the patch unnoticed. GitHub also drops most cron slots, so
+// real gaps of 8-11 h are normal. Clones without that branch skip this.
 function checkNightlyChecker() {
   if (!IS_MAC || process.getuid?.() === 0) return;
   let warned = "";
@@ -517,7 +518,7 @@ function checkNightlyChecker() {
     return;
   }
   const hours = (Date.now() - Date.parse(last)) / 3600_000;
-  if (!last || !(hours > 8) || warned === last) return;
+  if (!last || !(hours > 24) || warned === last) return;
   const message = `The nightly checker last ran on schedule ${Math.round(hours)} h ago; new T3 builds go unchecked. Disable and re-enable its GitHub workflow.`;
   log(`WARNING: ${message}`);
   notify(message);

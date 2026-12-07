@@ -90,7 +90,7 @@ second restart within a minute (the time is kept in `~/Library/Logs/t3-timeline-
 also shows the dialog, so it cannot loop.
 
 If this clone's `origin` runs a nightly checker (a GitHub workflow that records its scheduled runs on a
-`t3-nightly-state` branch), the agent also warns once when that schedule has not run for over 8 hours.
+`t3-nightly-state` branch), the agent also warns once when that schedule has not run for over 24 hours.
 GitHub can stop a schedule silently; disabling and re-enabling the workflow re-registers it.
 
 The agent runs the `node` binary that ran `install-agent`, and that binary needs the App Management permission
