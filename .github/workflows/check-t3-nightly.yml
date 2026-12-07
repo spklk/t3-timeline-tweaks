@@ -1,0 +1,68 @@
+name: Check T3 nightly compatibility
+
+on:
+  schedule:
+    - cron: "17 */3 * * *"
+  push:
+    branches: [main]
+    paths:
+      - "t3-timeline-tweaks.mjs"
+      - "scripts/check-t3-nightly.mjs"
+      - "scripts/check-t3-nightly.test.mjs"
+      - ".github/workflows/check-t3-nightly.yml"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Optional T3 nightly tag to check (for example v0.1.14-nightly.20261202.5597)
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: t3-nightly-compatibility
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Load checker state
+        run: |
+          if git fetch origin refs/heads/t3-nightly-state:refs/remotes/origin/t3-nightly-state 2>/dev/null; then
+            git show origin/t3-nightly-state:.t3-nightly-state.json > "$RUNNER_TEMP/t3-nightly-state.json"
+          else
+            printf '{"cursorTag":null,"checked":{}}\n' > "$RUNNER_TEMP/t3-nightly-state.json"
+          fi
+      - name: Check unseen nightlies
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          T3_CHECK_STATE: ${{ runner.temp }}/t3-nightly-state.json
+        run: node scripts/check-t3-nightly.mjs
+      - name: Save checker state
+        if: github.ref == 'refs/heads/main'
+        run: |
+          if git show-ref --verify --quiet refs/remotes/origin/t3-nightly-state; then
+            git checkout -B t3-nightly-state origin/t3-nightly-state
+          else
+            git checkout -b t3-nightly-state
+          fi
+          cp "$RUNNER_TEMP/t3-nightly-state.json" .t3-nightly-state.json
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add .t3-nightly-state.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Update T3 nightly compatibility state" \
+              -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
+            git push origin t3-nightly-state
+          fi

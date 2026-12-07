@@ -147,3 +147,14 @@ whenever the script changes. Then:
 git -C ~/repos/t3-timeline-tweaks pull
 node ~/repos/t3-timeline-tweaks/t3-timeline-tweaks.mjs apply
 ```
+
+The GitHub Actions workflow also checks newly published T3 nightlies every three hours, and rechecks the
+latest three when the patch changes. It dry-runs a covering set of option combinations (`PROFILES` in
+`scripts/check-t3-nightly.mjs`) and syntax-checks each result. A matcher failure on the newest nightly
+opens an issue labelled `t3-compatibility`, or comments on the open one; the issue closes once the newest
+nightly passes again. Download and archive errors fail the workflow instead. On macOS the re-apply job
+reads the verdict on the newest nightly and warns on the desktop when it breaks the patch, usually before
+T3 installs it (best effort: T3 can update between checker runs). To run the same checks on a local
+archive: `node scripts/check-t3-nightly.mjs --local <app.asar>`. The workflow never changes
+the app or edits the patch. Assign a Copilot agent manually if you want it to investigate, and review any
+proposed fix before merging.
