@@ -29,8 +29,9 @@ const COLLAPSE_OPTIONS = ["turns", "groups", "thinking", "rows", "ok-rows", "sub
 const COLLAPSE = new Set((process.env.T3_COLLAPSE ?? "").split(",").map((s) => s.trim()).filter(Boolean));
 // Which work rows start open. The expandedEntries Set then holds the rows flipped from that default.
 // T3's own "tool call failed" check (exit code, failed/declined status, error output), which the timeline
-// bundle imports under a per-build name; patchText finds that name before ok-rows uses it.
-const FAILED_FN_RE = new RegExp(`toolLifecycleStatus!==\`inProgress\`&&!(${ID})\\(${ID}\\.entry\\)`, "g");
+// bundle imports under a per-build name; patchText finds that name before ok-rows uses it. The anchor is the
+// tool group's "last entry failed" test (since 20261207.5864 the run-fold test wraps the check in another helper).
+const FAILED_FN_RE = new RegExp(`toolLifecycleStatus!==\`declined\`&&(${ID})\\(${ID}\\.entry\\)`, "g");
 let failedFn = null;
 const failed = (entry) => `${failedFn}(${entry})`;
 const rowsOpen = (entry) => {
@@ -90,8 +91,10 @@ const PATCHES = [
   {
     name: "row toggle records flips from the default, so a manual collapse survives remounts",
     skip: COLLAPSE.has("thinking") && COLLAPSE.has("rows"),
+    // Anchors on the toggle callback call before the flip: onToggleEntry?.() or, since 20261207.5864,
+    // ...:a!==void 0&&o.onToggleWorkEntry(a).
     re: new RegExp(
-      `(onToggleEntry\\?\\.\\(\\),)(${ID})\\?(${ID})\\.add\\((${ID})\\.id\\):\\3\\.delete\\(\\4\\.id\\)`,
+      `(onToggle(?:Entry\\?\\.\\(\\)|WorkEntry\\(${ID}\\)),)(${ID})\\?(${ID})\\.add\\((${ID})\\.id\\):\\3\\.delete\\(\\4\\.id\\)`,
       "g",
     ),
     to: (m, head, open, _set, entry) => `${head}${open}!==(${rowsOpen(entry)})${m.slice(head.length + open.length)}`,
@@ -117,9 +120,10 @@ const PATCHES = [
   },
   {
     name: "reasoning text is muted, reply-sized unless T3_THOUGHTS has small, italic if it has italic",
-    re: new RegExp(`className:\`text-foreground\`,text:(${ID})\\.detail\\?\\?\``, "g"),
-    to: (_, entry) =>
-      `className:\`text-secondary-label${THOUGHTS.has("italic") ? " italic" : ""} ${THOUGHTS.has("small") ? "text-xs" : "text-sm"}\`,text:${entry}.detail??\``,
+    // The text is entry.detail??`` or, since 20261207.5864, a local holding the (lazily loaded) reasoning text.
+    re: new RegExp(`className:\`text-foreground\`,text:(?=${ID}(?:\\.detail\\?\\?\`\`)?,)`, "g"),
+    to: () =>
+      `className:\`text-secondary-label${THOUGHTS.has("italic") ? " italic" : ""} ${THOUGHTS.has("small") ? "text-xs" : "text-sm"}\`,text:`,
     count: 1,
   },
   {
@@ -235,11 +239,12 @@ const PATCHES = [
     name: "tool-call group's 'fits' check ignores its own state, so the uncapped height cannot loop (React error #185)",
     // With no cap, hysteresis can flip the flag on every render. Keep the smaller threshold
     // (0 on older builds, 1 on newer ones to tolerate rounding) regardless of the previous state.
+    // Since 20261207.5864 the setter takes an updater (prev=>...); the patch passes the plain boolean.
     re: new RegExp(
-      `(let (${ID})=(${ID})\\.scrollHeight-\\3\\.clientHeight;${ID}\\(\\2<=)\\(${ID}\\?(?:(0):${ID}|(1):47)\\)\\)`,
+      `(let (${ID})=(${ID})\\.scrollHeight-\\3\\.clientHeight;${ID}\\()(?:${ID}=>)?\\2<=\\(${ID}\\?(?:(0):${ID}|(1):47)\\)\\)`,
       "g",
     ),
-    to: (_, head, _overflow, _element, zero, one) => `${head}${zero ?? one})`,
+    to: (_, head, overflow, _element, zero, one) => `${head}${overflow}<=${zero ?? one})`,
     count: 1,
   },
   {

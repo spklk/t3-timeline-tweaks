@@ -135,7 +135,7 @@ asar integrity hashes are updated.
   once per T3 version and error. If no fix is published, AGENTS.md section 6 explains how to update the regexes.
 - This modifies a signed app. It is not supported by T3; use it at your own risk.
   `restore` (or reinstalling T3 Code) undoes it.
-- Last verified against `0.1.14-nightly.20261203.5651`. Only nightly builds have been checked.
+- Last verified against `0.1.15-nightly.20261207.5864`. Only nightly builds have been checked.
 
 ## Getting fixes
 
