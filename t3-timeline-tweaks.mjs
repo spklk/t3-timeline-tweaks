@@ -121,10 +121,11 @@ const PATCHES = [
   },
   {
     name: "reasoning text is muted, reply-sized unless T3_THOUGHTS has small, italic if it has italic",
+    // Anchored on the reasoning component's own type check, so a look-alike component elsewhere cannot match.
     // The text is entry.detail??`` or, since 20261207.5864, a local holding the (lazily loaded) reasoning text.
-    re: new RegExp(`className:\`text-foreground\`,text:(?=${ID}(?:\\.detail\\?\\?\`\`)?,)`, "g"),
-    to: () =>
-      `className:\`text-secondary-label${THOUGHTS.has("italic") ? " italic" : ""} ${THOUGHTS.has("small") ? "text-xs" : "text-sm"}\`,text:`,
+    re: new RegExp(`(type===\`reasoning\`[^]{0,1200}?className:\`)text-foreground(\`,text:${ID}(?:\\.detail\\?\\?\`\`)?,)`, "g"),
+    to: (_, head, tail) =>
+      `${head}text-secondary-label${THOUGHTS.has("italic") ? " italic" : ""} ${THOUGHTS.has("small") ? "text-xs" : "text-sm"}${tail}`,
     count: 1,
   },
   {
@@ -282,8 +283,7 @@ if (unknownThoughts.length) {
 
 // T3_APP may point at the app (bundle or install dir) or directly at app.asar.
 function asarIn(appPath) {
-  // Any file is taken as the archive itself, so backups (app.asar.<version>) work as T3_APP too.
-  if (appPath.endsWith(".asar") || fs.statSync(appPath, { throwIfNoEntry: false })?.isFile()) return appPath;
+  if (appPath.endsWith(".asar")) return appPath;
   return path.join(appPath, IS_MAC ? "Contents/Resources/app.asar" : "resources/app.asar");
 }
 
@@ -299,7 +299,9 @@ function installRoots() {
 }
 
 function findAsar() {
-  if (process.env.T3_APP) return asarIn(process.env.T3_APP);
+  // An explicit T3_APP may name the archive file itself, such as a backup (app.asar.<version>) to dry-run.
+  const explicit = process.env.T3_APP;
+  if (explicit) return fs.statSync(explicit, { throwIfNoEntry: false })?.isFile() ? explicit : asarIn(explicit);
   const found = [];
   for (const root of installRoots()) {
     let names;
@@ -406,15 +408,28 @@ function integrityFor(buf, blockSize) {
   return { hash: sha(buf), blocks };
 }
 
+// True when the notification was shown.
 function notify(message) {
-  if (!IS_MAC) return;
+  if (!IS_MAC) return false;
   try {
     execFileSync("osascript", ["-e", `display notification ${JSON.stringify(message)} with title "T3 timeline tweaks"`]);
-  } catch {}
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// apply and restore write to the archive; a backup is only ever read (dry-run, status).
+function refuseBackupTarget() {
+  const inside = path.relative(path.resolve(BACKUP_DIR), path.resolve(ASAR));
+  if (!inside.startsWith("..") && !path.isAbsolute(inside)) {
+    throw new Error(`T3_APP points into the backup directory (${ASAR}); only dry-run and status may read a backup.`);
+  }
 }
 
 function apply({ quiet }) {
   if (!fs.existsSync(ASAR)) throw new Error(`Not found: ${ASAR}`);
+  refuseBackupTarget();
   const version = appVersion();
   const archive = readArchive(ASAR);
   if (archive.text.includes(MARKER)) {
@@ -523,40 +538,38 @@ function checkNightlyChecker() {
   if (!last || !(hours > 24) || warned === last) return;
   const message = `The nightly checker last ran on schedule ${Math.round(hours)} h ago; new T3 builds go unchecked. Disable and re-enable its GitHub workflow.`;
   log(`WARNING: ${message}`);
-  notify(message);
-  fs.writeFileSync(LAST_CHECKER, last);
+  if (notify(message)) fs.writeFileSync(LAST_CHECKER, last);
 }
 
-// The patch failing on the installed T3 is reported only after T3 has updated. This warns earlier: when the
-// newest nightly the checker tried is newer than the installed one and fails, once when that starts and
-// then at most daily until a nightly passes again.
+// The patch failing on the installed T3 is reported only after T3 has updated. This warns earlier, from the
+// checker's verdict on the newest nightly (`latest`, written by default-branch runs): when that nightly is
+// newer than the installed one and fails, at most daily until a nightly passes again.
 function warnUpcoming(state) {
-  const build = (version) => Number(/\.(\d+)$/.exec(version ?? "")?.[1]);
-  let newest;
-  for (const [key, result] of Object.entries(state.checked ?? {})) {
-    const tag = key.slice(key.indexOf(":") + 1);
-    if (!Array.isArray(result.failed)) continue;
-    const order = build(tag) - build(newest?.tag) || String(result.checkedAt).localeCompare(newest?.result.checkedAt);
-    if (!newest || order > 0) newest = { tag, result };
-  }
-  if (!newest) return;
-  if (!newest.result.failed.length) return fs.rmSync(LAST_UPCOMING, { force: true });
+  const latest = state.latest;
+  if (!Array.isArray(latest?.failed)) return;
+  if (!latest.failed.length) return fs.rmSync(LAST_UPCOMING, { force: true });
+  // Nightly build number; stable versions have none, so they never compare as older.
+  const build = (version) => Number(/-nightly\.\d{8}\.(\d+)$/.exec(version ?? "")?.[1]);
   let installed;
   try {
     installed = appVersion();
   } catch {
     return;
   }
-  if (!(build(newest.tag) > build(installed))) return;
+  if (!(build(latest.tag) > build(installed))) return;
   try {
-    const { mtimeMs } = fs.statSync(LAST_UPCOMING);
-    if (fs.readFileSync(LAST_UPCOMING, "utf8") === newest.tag || Date.now() - mtimeMs < 24 * 3600_000) return;
+    if (Date.now() - fs.statSync(LAST_UPCOMING).mtimeMs < 24 * 3600_000) return;
   } catch {}
-  const version = newest.tag.replace(/^v/, "");
-  const message = `T3 ${version} is out and breaks the patch (${newest.result.failed.length} option sets fail in the nightly checker); your T3 is still patched. Fix it before T3 updates: AGENTS.md section 6.`;
+  // This runs before apply: an unpatched T3 (just updated, restored) gets apply's own error instead.
+  try {
+    if (!readArchive(ASAR).text.includes(MARKER)) return;
+  } catch {
+    return;
+  }
+  const version = latest.tag.replace(/^v/, "");
+  const message = `T3 ${version} is out and breaks the patch (${latest.failed.length} option sets fail in the nightly checker); your T3 is still patched. Fix it before T3 updates: AGENTS.md section 6.`;
   log(`WARNING: ${message}`);
-  notify(message);
-  fs.writeFileSync(LAST_UPCOMING, newest.tag);
+  if (notify(message)) fs.writeFileSync(LAST_UPCOMING, latest.tag);
 }
 
 // True when this error for this T3 version was already notified; otherwise records it.
@@ -628,6 +641,7 @@ function restartT3(bundle) {
 }
 
 function restore() {
+  refuseBackupTarget();
   const version = appVersion();
   const backup = path.join(BACKUP_DIR, `app.asar.${version}`);
   if (!fs.existsSync(backup)) {
