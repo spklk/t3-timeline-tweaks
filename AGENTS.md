@@ -13,6 +13,7 @@ Rules:
 - Never edit `app.asar` by hand and never "force" a patch. The script refuses to write when a patch
   does not match exactly; that is the safety net.
 - Some steps need the user (OS permission dialogs, quitting T3 Code). Tell them exactly what to do and wait.
+- Maintainers may keep machine-specific notes in an untracked `AGENTS.local.md` next to this file; read it when present.
 
 ## 1. Preconditions
 

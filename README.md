@@ -141,11 +141,11 @@ asar integrity hashes are updated.
 
 Nothing updates your clone by itself. When a T3 update breaks the patch, a fixed version usually follows
 here. To hear about it, click **Watch → Custom → Releases** on GitHub; a release is published automatically
-whenever the script changes. Then:
+whenever the script changes. Then, from your clone:
 
 ```sh
-git -C ~/repos/t3-timeline-tweaks pull
-node ~/repos/t3-timeline-tweaks/t3-timeline-tweaks.mjs apply
+git pull
+node t3-timeline-tweaks.mjs apply
 ```
 
 The GitHub Actions workflow also checks newly published T3 nightlies every three hours, and rechecks the
