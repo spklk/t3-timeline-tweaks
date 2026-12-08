@@ -1,0 +1,27 @@
+{
+  "cursorTag": "v0.1.15-nightly.20261207.5864",
+  "checked": {
+    "e7c0099224fb37c22e27b4ff555488f9dfba5755:v0.1.15-nightly.20261207.5864": {
+      "checkedAt": "2026-12-08T00:04:57.653Z",
+      "profiles": 10,
+      "failed": []
+    },
+    "e7c0099224fb37c22e27b4ff555488f9dfba5755:v0.1.15-nightly.20261207.5851": {
+      "checkedAt": "2026-12-08T00:05:03.851Z",
+      "profiles": 10,
+      "failed": []
+    },
+    "e7c0099224fb37c22e27b4ff555488f9dfba5755:v0.1.15-nightly.20261206.5838": {
+      "checkedAt": "2026-12-08T00:05:10.135Z",
+      "profiles": 10,
+      "failed": []
+    }
+  },
+  "lastScheduledAt": "2026-12-08T00:04:36.380Z",
+  "latest": {
+    "tag": "v0.1.15-nightly.20261207.5864",
+    "patch": "e7c0099224fb37c22e27b4ff555488f9dfba5755",
+    "checkedAt": "2026-12-08T00:04:57.653Z",
+    "failed": []
+  }
+}
