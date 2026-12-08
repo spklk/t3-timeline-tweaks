@@ -102,3 +102,10 @@ test("local options come from the environment, else from the re-apply job", () =
   assert.deepEqual(localOptions({}, ""), {});
   assert.deepEqual(localOptions({ T3_TOOLS: "" }, plist), {});
 });
+
+test("question styling can be read from the re-apply job or overridden independently", () => {
+  const plist = "<key>T3_QUESTIONS</key><string>heading-color,detail-size</string>";
+  assert.deepEqual(localOptions({}, plist), { T3_QUESTIONS: "heading-color,detail-size" });
+  assert.deepEqual(localOptions({ T3_QUESTIONS: "heading-size" }, plist), { T3_QUESTIONS: "heading-size" });
+  assert.deepEqual(localOptions({ T3_QUESTIONS: "" }, plist), {});
+});

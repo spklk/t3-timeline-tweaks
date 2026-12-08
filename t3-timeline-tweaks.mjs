@@ -23,6 +23,9 @@ const LAST_CHECKER = path.join(os.homedir(), "Library/Logs/t3-timeline-tweaks.la
 const LAST_UPCOMING = path.join(os.homedir(), "Library/Logs/t3-timeline-tweaks.last-upcoming");
 const MARKER = "/*t3xt*/";
 const ID = "[\\w$]+";
+const QUESTION_TOGGLE = "data-pending-user-input-toggle";
+const QUESTION_OPTIONS = ["heading-size", "heading-color", "detail-size", "detail-color"];
+const QUESTIONS = new Set((process.env.T3_QUESTIONS ?? "").split(",").map((s) => s.trim()).filter(Boolean));
 
 // Opt-outs: T3_COLLAPSE=turns,groups,thinking,rows,subagents keeps those starting collapsed (upstream behaviour).
 // ok-rows is rows except that failed commands/tools still start open.
@@ -265,6 +268,11 @@ const PATCHES = [
 
 const log = (msg) => console.log(`${new Date().toISOString()} ${msg}`);
 
+const unknownQuestions = [...QUESTIONS].filter((option) => !QUESTION_OPTIONS.includes(option));
+if (unknownQuestions.length) {
+  log(`ERROR: T3_QUESTIONS has unknown ${unknownQuestions.join(", ")}; use ${QUESTION_OPTIONS.join(", ")}.`);
+  process.exit(1);
+}
 const unknownCollapse = [...COLLAPSE].filter((c) => !COLLAPSE_OPTIONS.includes(c));
 if (unknownCollapse.length) {
   log(`ERROR: T3_COLLAPSE has unknown ${unknownCollapse.join(", ")}; use ${COLLAPSE_OPTIONS.join(", ")}.`);
@@ -346,7 +354,7 @@ function readHeader(fd) {
   return { header, jsonLen, dataStart: 8 + headerPickleSize };
 }
 
-function readArchive(file) {
+function readArchive(file, includeQuestions = false) {
   const fd = fs.openSync(file, "r");
   try {
     const { header, jsonLen, dataStart } = readHeader(fd);
@@ -358,17 +366,25 @@ function readArchive(file) {
     }
     const names = Object.keys(dir.files).filter((n) => n.endsWith(".js"));
     names.sort((a, b) => Number(b.startsWith("_chat-")) - Number(a.startsWith("_chat-")));
+    let timeline;
+    let questions;
     for (const name of names) {
       const node = dir.files[name];
       if (node.unpacked || node.size === undefined) continue;
       const content = Buffer.alloc(node.size);
       fs.readSync(fd, content, 0, node.size, dataStart + Number(node.offset));
       const text = content.toString("utf8");
-      if (text.includes("expandedWorkGroupIds") || text.includes(MARKER)) {
-        return { header, jsonLen, dataStart, node, name, text };
+      const asset = { node, name, text };
+      if (!timeline && (text.includes("expandedWorkGroupIds") || text.includes(MARKER))) timeline = asset;
+      if (includeQuestions && text.includes(`"${QUESTION_TOGGLE}":`)) {
+        if (questions) throw new Error('Patch "question card bundle" matched more than 1x, expected 1x');
+        questions = asset;
       }
+      if (timeline && !includeQuestions) break;
     }
-    throw new Error("Timeline bundle not found in app.asar");
+    if (!timeline) throw new Error("Timeline bundle not found in app.asar");
+    if (includeQuestions && !questions) throw new Error('Patch "question card bundle" matched 0x, expected 1x');
+    return { header, jsonLen, dataStart, ...timeline, questions };
   } finally {
     fs.closeSync(fd);
   }
@@ -395,10 +411,51 @@ function patchText(text) {
         `(no fix yet? see AGENTS.md section 6). ${misses.length} mismatch${misses.length > 1 ? "es" : ""}: ${misses.join("; ")}.`,
     );
   }
+  return padBundle(text, out);
+}
+
+function padBundle(text, out, marker = MARKER) {
   const original = Buffer.byteLength(text);
-  const patched = Buffer.byteLength(out) + Buffer.byteLength(MARKER);
+  const patched = Buffer.byteLength(out) + Buffer.byteLength(marker);
   if (patched > original) throw new Error(`Patched bundle grew by ${patched - original} bytes`);
-  return out + MARKER + " ".repeat(original - patched);
+  return out + marker + " ".repeat(original - patched);
+}
+
+function patchQuestions(text) {
+  let out = text;
+  const rules = [
+    {
+      name: "question heading",
+      enabled: QUESTIONS.has("heading-size") || QUESTIONS.has("heading-color"),
+      re: new RegExp(`(\\(\`min-w-0 )text-muted-foreground(\`,${ID}\\)[^]{0,240}?\\.header)`, "g"),
+      classes: `${QUESTIONS.has("heading-color") ? "text-foreground" : "text-muted-foreground"}${QUESTIONS.has("heading-size") ? " text-sm" : ""}`,
+    },
+    {
+      name: "question detail",
+      enabled: QUESTIONS.has("detail-size") || QUESTIONS.has("detail-color"),
+      re: new RegExp(`(\\b${ID}\\.question,${ID};[^]{0,100}?\\(\`pt-0\\.5 )text-foreground/85(\`,${ID}\\))`, "g"),
+      classes: `${QUESTIONS.has("detail-color") ? "text-secondary-label" : "text-foreground/85"}${QUESTIONS.has("detail-size") ? " text-xs" : ""}`,
+    },
+  ];
+  for (const { name, enabled, re, classes } of rules) {
+    if (!enabled) continue;
+    const hits = out.match(re)?.length ?? 0;
+    if (hits !== 1) throw new Error(`Patch "${name}" matched ${hits}x, expected 1x`);
+    out = out.replace(re, (_, head, tail) => `${head}${classes}${tail}`);
+  }
+  // Offsets in the original source map no longer describe the modified bundle.
+  out = out.replace(/\n\/\/# sourceMappingURL=[^\n]+\n?$/, "\n");
+  return padBundle(text, out, "");
+}
+
+function patchArchive(archive) {
+  const { questions } = archive;
+  if (questions?.name === archive.name) {
+    throw new Error('Patch "question card bundle" matched 0x as a separate asset, expected 1x');
+  }
+  const assets = [{ ...archive, patched: patchText(archive.text) }];
+  if (questions) assets.push({ ...questions, patched: patchQuestions(questions.text) });
+  return assets;
 }
 
 function integrityFor(buf, blockSize) {
@@ -431,14 +488,15 @@ function apply({ quiet }) {
   if (!fs.existsSync(ASAR)) throw new Error(`Not found: ${ASAR}`);
   refuseBackupTarget();
   const version = appVersion();
-  const archive = readArchive(ASAR);
+  let archive = readArchive(ASAR);
   if (archive.text.includes(MARKER)) {
     if (!quiet) log(`Already patched (${version}).`);
     return;
   }
-  let patched;
+  let assets;
   try {
-    patched = Buffer.from(patchText(archive.text), "utf8");
+    if (QUESTIONS.size) archive = readArchive(ASAR, true);
+    assets = patchArchive(archive);
   } catch (error) {
     if (!quiet || process.env.T3_PULLED) throw error;
     const pulled = pullFix();
@@ -462,8 +520,9 @@ function apply({ quiet }) {
   for (const f of fs.readdirSync(BACKUP_DIR)) fs.rmSync(path.join(BACKUP_DIR, f));
   fs.copyFileSync(ASAR, path.join(BACKUP_DIR, `app.asar.${version}`), fs.constants.COPYFILE_FICLONE);
 
-  const { node } = archive;
-  if (node.integrity) Object.assign(node.integrity, integrityFor(patched, node.integrity.blockSize));
+  for (const { node, patched } of assets) {
+    if (node.integrity) Object.assign(node.integrity, integrityFor(Buffer.from(patched), node.integrity.blockSize));
+  }
   const json = Buffer.from(JSON.stringify(archive.header), "utf8");
   if (json.length !== archive.jsonLen) throw new Error("Header size changed; aborting");
 
@@ -472,19 +531,22 @@ function apply({ quiet }) {
   const fd = fs.openSync(tmp, "r+");
   try {
     fs.writeSync(fd, json, 0, json.length, 16);
-    fs.writeSync(fd, patched, 0, patched.length, archive.dataStart + Number(node.offset));
+    for (const { node, patched } of assets) {
+      const bytes = Buffer.from(patched);
+      fs.writeSync(fd, bytes, 0, bytes.length, archive.dataStart + Number(node.offset));
+    }
     fs.fsyncSync(fd);
   } finally {
     fs.closeSync(fd);
   }
-  const check = readArchive(tmp);
-  if (!check.text.includes(MARKER) || check.text.length !== archive.text.length) {
+  const check = readArchive(tmp, QUESTIONS.size > 0);
+  if (check.text !== assets[0].patched || check.questions?.text !== assets[1]?.patched) {
     fs.rmSync(tmp);
     throw new Error("Verification of patched archive failed");
   }
   fs.renameSync(tmp, ASAR);
   fs.rmSync(LAST_ERROR, { force: true });
-  log(`Patched ${version} (${archive.name}). Restart T3 Code to apply.`);
+  log(`Patched ${version} (${assets.map(({ name }) => name).join(", ")}). Restart T3 Code to apply.`);
   if (quiet) restartAfterPatch(version);
 }
 
@@ -680,7 +742,7 @@ function installAgent() {
   <key>Label</key><string>${LABEL}</string>
   <key>ProgramArguments</key>
   <array><string>${xml(process.execPath)}</string><string>${xml(script)}</string><string>apply</string><string>--quiet</string></array>
-  <key>EnvironmentVariables</key><dict><key>T3_APP</key><string>${xml(ASAR)}</string>${COLLAPSE.size ? `<key>T3_COLLAPSE</key><string>${[...COLLAPSE].join(",")}</string>` : ""}${process.env.T3_THOUGHTS ? `<key>T3_THOUGHTS</key><string>${[...THOUGHTS].join(",")}</string>` : ""}${TOOLS.size ? `<key>T3_TOOLS</key><string>${[...TOOLS].join(",")}</string>` : ""}</dict>
+  <key>EnvironmentVariables</key><dict><key>T3_APP</key><string>${xml(ASAR)}</string>${COLLAPSE.size ? `<key>T3_COLLAPSE</key><string>${[...COLLAPSE].join(",")}</string>` : ""}${process.env.T3_THOUGHTS ? `<key>T3_THOUGHTS</key><string>${[...THOUGHTS].join(",")}</string>` : ""}${TOOLS.size ? `<key>T3_TOOLS</key><string>${[...TOOLS].join(",")}</string>` : ""}${QUESTIONS.size ? `<key>T3_QUESTIONS</key><string>${[...QUESTIONS].join(",")}</string>` : ""}</dict>
   <key>WatchPaths</key><array><string>${xml(ASAR)}</string></array>
   <key>RunAtLoad</key><true/>
   <key>StartInterval</key><integer>1800</integer>
@@ -713,11 +775,14 @@ const quiet = flags.includes("--quiet");
 const commands = {
   apply: () => apply({ quiet }),
   "dry-run": () => {
-    const { text } = readArchive(ASAR);
-    if (text.includes(MARKER)) return log("Already patched; run restore first to dry-run against the original.");
-    const out = patchText(text);
+    const archive = readArchive(ASAR);
+    if (archive.text.includes(MARKER)) return log("Already patched; run restore first to dry-run against the original.");
+    const assets = patchArchive(QUESTIONS.size ? readArchive(ASAR, true) : archive);
     // T3_DRY_RUN_OUT=<file.mjs> writes the patched bundle there, for `node --check`.
-    if (process.env.T3_DRY_RUN_OUT) fs.writeFileSync(process.env.T3_DRY_RUN_OUT, out);
+    if (process.env.T3_DRY_RUN_OUT) {
+      fs.writeFileSync(process.env.T3_DRY_RUN_OUT, assets[0].patched);
+      if (assets[1]) fs.writeFileSync(`${process.env.T3_DRY_RUN_OUT}.questions.mjs`, assets[1].patched);
+    }
     log("All patches match.");
   },
   restore,

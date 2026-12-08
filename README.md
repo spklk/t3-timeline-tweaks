@@ -115,6 +115,20 @@ ones, and keeps tool rows visually quieter than the agent's replies. The patched
 same size as the original, so a few option combinations leave little room; if a T3 update makes one too
 large, `apply` reports `grew by N bytes` and writes nothing.
 
+`T3_QUESTIONS` optionally styles pending question cards. Leave it unset for T3's original appearance,
+or select any of these comma-separated options:
+
+| Option | Effect |
+|---|---|
+| `heading-size` | question heading uses normal reply size instead of small text |
+| `heading-color` | question heading uses the full foreground color |
+| `detail-size` | expanded question detail uses smaller text |
+| `detail-color` | expanded question detail uses the muted secondary text color |
+
+For the full treatment, use `T3_QUESTIONS=heading-size,heading-color,detail-size,detail-color`.
+Answer choices and controls are unchanged. As with `T3_TOOLS`, restore before changing the options,
+then pass the same settings to `apply` and `install-agent` (macOS), or your re-apply job.
+
 Restart T3 Code after apply/restore. On macOS, after a T3 update the agent re-patches within seconds
 (or 30 min at worst). If T3 relaunched less than 2 minutes earlier (the usual case right after an
 update) the agent restarts it once more by itself. Otherwise T3 may be running sessions, so it asks first with

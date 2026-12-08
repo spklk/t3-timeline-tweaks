@@ -65,7 +65,8 @@ Options (see README.md): `T3_COLLAPSE` (comma list of `turns`, `groups`, `thinki
 `small`, `box`, `short`; default none) styles tool rows. If the user sets any of them, it must also reach
 every re-apply job below: on macOS run `install-agent` with it set; on Windows set it as a user
 environment variable like `T3_APP`; in the Linux apt hook put `T3_COLLAPSE=... T3_THOUGHTS=... T3_TOOLS=... `
-in front of the node command.
+in front of the node command. The optional `T3_QUESTIONS` setting (see README.md) follows the same
+rules and must also reach the re-apply job.
 
 ## 3. Keep it applied after T3 updates
 
@@ -203,6 +204,8 @@ To update them:
    T3_DRY_RUN_OUT=/tmp/t3x/check.mjs node t3-timeline-tweaks.mjs dry-run
    node --check /tmp/t3x/check.mjs
    ```
+
+   If `T3_QUESTIONS` is set, also syntax-check `/tmp/t3x/check.mjs.questions.mjs`.
 
    Then `rm -rf /tmp/t3x`.
 

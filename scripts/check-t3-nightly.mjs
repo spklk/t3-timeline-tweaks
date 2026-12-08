@@ -15,7 +15,7 @@ const NIGHTLY_TAG = /^v\d+\.\d+\.\d+-nightly\.\d{8}\.\d+$/;
 export const PROFILES = [
   {},
   { T3_COLLAPSE: "ok-rows", T3_TOOLS: "small,box,short" }, // the maintainer's own options
-  { T3_COLLAPSE: "ok-rows", T3_TOOLS: "small,box,short", T3_THOUGHTS: "italic,small,strong-line" },
+  { T3_COLLAPSE: "ok-rows", T3_TOOLS: "small,box,short", T3_THOUGHTS: "italic,small,strong-line", T3_QUESTIONS: "heading-size,heading-color,detail-size,detail-color" },
   { T3_COLLAPSE: "turns,groups,thinking,rows,subagents", T3_THOUGHTS: "plain" },
   { T3_COLLAPSE: "rows" },
   { T3_COLLAPSE: "thinking" },
@@ -23,6 +23,10 @@ export const PROFILES = [
   { T3_TOOLS: "small" },
   { T3_TOOLS: "box" },
   { T3_TOOLS: "short" },
+  { T3_QUESTIONS: "heading-size" },
+  { T3_QUESTIONS: "heading-color" },
+  { T3_QUESTIONS: "detail-size" },
+  { T3_QUESTIONS: "detail-color" },
 ];
 
 export const profileLabel = (env) =>
@@ -129,7 +133,7 @@ async function downloadArchive(token, repo, release, directory) {
 
 function dryRun(script, asar, options = {}) {
   const env = { ...process.env, T3_APP: asar };
-  for (const key of ["T3_COLLAPSE", "T3_TOOLS", "T3_THOUGHTS", "T3_DRY_RUN_OUT"]) delete env[key];
+  for (const key of ["T3_COLLAPSE", "T3_TOOLS", "T3_THOUGHTS", "T3_QUESTIONS", "T3_DRY_RUN_OUT"]) delete env[key];
   Object.assign(env, options);
   const result = spawnSync(process.execPath, [script, "dry-run"], {
     encoding: "utf8",
@@ -146,14 +150,17 @@ function dryRun(script, asar, options = {}) {
 // Dry-run with one option set, then `node --check` the patched bundle it wrote.
 export function checkProfile(script, asar, env, directory) {
   const out = path.join(directory, "patched.mjs");
-  fs.rmSync(out, { force: true });
+  const outputs = env.T3_QUESTIONS ? [out, `${out}.questions.mjs`] : [out];
+  for (const file of outputs) fs.rmSync(file, { force: true });
   const result = dryRun(script, asar, { ...env, T3_DRY_RUN_OUT: out });
   if (!result.passed) return result;
-  if (!fs.existsSync(out)) return { passed: false, output: `dry-run passed but wrote no patched bundle: ${result.output}` };
-  const syntax = spawnSync(process.execPath, ["--check", out], { encoding: "utf8" });
-  if (syntax.error) throw syntax.error;
-  if (syntax.status !== 0) {
-    return { passed: false, output: `Patched bundle is not valid JavaScript:\n${syntax.stderr.trim()}` };
+  for (const file of outputs) {
+    if (!fs.existsSync(file)) return { passed: false, output: `dry-run passed but did not write ${path.basename(file)}: ${result.output}` };
+    const syntax = spawnSync(process.execPath, ["--check", file], { encoding: "utf8" });
+    if (syntax.error) throw syntax.error;
+    if (syntax.status !== 0) {
+      return { passed: false, output: `Patched bundle is not valid JavaScript:\n${syntax.stderr.trim()}` };
+    }
   }
   return result;
 }
@@ -334,7 +341,7 @@ async function main() {
 
 // The user's own option set: T3_* from the environment if any is set, else from the macOS re-apply job.
 export function localOptions(env, plist = "") {
-  const keys = ["T3_COLLAPSE", "T3_TOOLS", "T3_THOUGHTS"];
+  const keys = ["T3_COLLAPSE", "T3_TOOLS", "T3_THOUGHTS", "T3_QUESTIONS"];
   // A variable set to "" still counts as set, so it can clear an option the re-apply job has.
   const fromEnv = keys.some((key) => key in env);
   const own = {};
