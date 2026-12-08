@@ -130,7 +130,8 @@ Answer choices and controls are unchanged. As with `T3_TOOLS`, restore before ch
 then pass the same settings to `apply` and `install-agent` (macOS), or your re-apply job.
 
 Restart T3 Code after apply/restore. On macOS, after a T3 update the agent re-patches within seconds
-(or 30 min at worst). If T3 relaunched less than 2 minutes earlier (the usual case right after an
+(or 30 min at worst). It waits until the new version has started, because macOS checks an updated
+app's signature on its first launch and would report a patched one as damaged. If T3 relaunched less than 2 minutes earlier (the usual case right after an
 update) the agent restarts it once more by itself. Otherwise T3 may be running sessions, so it asks first with
 a "Restart now" / "Later" dialog (it closes itself as "Later" after 10 minutes). A second restart within a
 minute (an update relaunching T3 right after the agent's restart) also asks first, so a restart loop

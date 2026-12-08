@@ -85,6 +85,8 @@ This installs a LaunchAgent that runs `apply --quiet` whenever `app.asar` change
 When a patch stops matching, `apply --quiet` (every re-apply job, all platforms) first runs
 `git pull --ff-only` in this clone and, if that brought a fix, applies again with it. The pull never
 merges or overwrites local edits; if it can't fast-forward it logs why and the notification stays.
+If T3 is not running, the agent waits for it to start before patching: macOS checks a new version's
+signature on its first launch, and an already patched app fails that check ("T3 Code is damaged").
 When it patches a T3 that started less than 2 minutes ago (just relaunched by its updater), it quits
 and reopens T3 itself; macOS may ask once to allow `node` to control T3 Code. An older T3 may be running
 sessions, so it shows a "Restart now" / "Later" dialog instead. A manual `apply` never restarts T3. A

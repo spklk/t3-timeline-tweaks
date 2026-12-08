@@ -515,6 +515,8 @@ function apply({ quiet }) {
     if (pulled === "current") error.message = `No fix published yet for T3 ${version}; it will retry automatically. ${error.message}`;
     throw error;
   }
+  // The update may have changed app.asar again while waiting, so start over from the file on disk.
+  if (quiet && IS_MAC && waitForLaunch()) return apply({ quiet });
 
   fs.mkdirSync(BACKUP_DIR, { recursive: true });
   for (const f of fs.readdirSync(BACKUP_DIR)) fs.rmSync(path.join(BACKUP_DIR, f));
@@ -650,9 +652,42 @@ function alreadyNotified(message) {
   return false;
 }
 
+const appBundle = () => ASAR.slice(0, ASAR.indexOf(".app/") + 4);
+const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+// Number of processes running T3's main executable: the app, then its server once the app has started.
+// pgrep -a, because T3 can be an ancestor of this process (a manual run from a T3 terminal).
+function t3ProcessCount(bundle) {
+  const pattern = `^${bundle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/Contents/MacOS/`;
+  try {
+    return execFileSync("pgrep", ["-af", pattern], { encoding: "utf8" }).trim().split("\n").length;
+  } catch {
+    return 0; // pgrep exits 1 when nothing matches
+  }
+}
+
+// macOS checks a new version's signature on its first launch, and a patched app.asar fails that check
+// ("T3 Code is damaged"); later launches are not checked again. So patch only once T3 has started: its
+// server process shows the app got past that check. Returns whether it had to wait.
+function waitForLaunch() {
+  const bundle = appBundle();
+  let waited = false;
+  let firstSeen = 0;
+  for (;;) {
+    const count = t3ProcessCount(bundle);
+    if (count >= 2) return waited;
+    firstSeen = count ? firstSeen || Date.now() : 0;
+    if (firstSeen && Date.now() - firstSeen > 60_000) return waited; // no server after a minute; patch anyway
+    if (!waited) log("Waiting for T3 Code to start before patching (macOS checks a new version on its first launch).");
+    waited = true;
+    // An update relaunches T3 right away, so poll fast for 10 minutes after app.asar changed, then slower.
+    sleep(Date.now() - fs.statSync(ASAR).mtimeMs < 600_000 ? 250 : 2000);
+  }
+}
+
 function restartAfterPatch(version) {
   const later = () => notify(`Patched T3 Code ${version}. Restart T3 Code to see the changes.`);
-  const bundle = ASAR.slice(0, ASAR.indexOf(".app/") + 4);
+  const bundle = appBundle();
   const uptime = IS_MAC ? t3Uptime(bundle) : null;
   if (uptime === null) return later();
   // After an update T3 relaunches before the patch lands, so a T3 that fresh is restarted silently.
