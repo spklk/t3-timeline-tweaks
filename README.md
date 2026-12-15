@@ -178,5 +178,6 @@ On macOS the re-apply job can also start a fix at once: set `T3_FIX_WEBHOOK` to 
 `install-agent`. Whenever the job notifies that a T3 build breaks the patch (the early warning or a failed
 apply), it also POSTs `{"source": "t3-timeline-tweaks", "kind": "upcoming" | "failed", "tag", "installed",
 "message"}` as JSON to that URL, for example a T3 scheduled task with a webhook trigger whose prompt runs
-AGENTS.md section 6. The URL is kept in the LaunchAgent's plist, readable only by you. For a nightly that is
+AGENTS.md section 6. Such a prompt only receives the fields it names, so it must contain `{{body.kind}}` and
+`{{body.tag}}`. The URL is kept in the LaunchAgent's plist, readable only by you. For a nightly that is
 not installed yet, `node scripts/check-t3-nightly.mjs --download <tag> <dir>` fetches its `app.asar`.
