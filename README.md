@@ -12,7 +12,7 @@ What it changes:
 - "Thought" rows start expanded
 - command and tool rows start expanded, so their output shows without a click; long output still
   scrolls inside T3's own height cap
-- subagent groups start expanded
+- a turn lists all its subagents instead of the first 3 behind an "N more" toggle
 - clicking still collapses (or opens) any of these, and that choice sticks when the row scrolls away
 - thinking text is muted (`text-secondary-label`) and smaller than replies (`text-xs`, 12px vs 14px), with a
   thin line down its left edge; `T3_THOUGHTS` changes this (see below)
@@ -150,7 +150,7 @@ asar integrity hashes are updated.
   once per T3 version and error. If no fix is published, AGENTS.md section 6 explains how to update the regexes.
 - This modifies a signed app. It is not supported by T3; use it at your own risk.
   `restore` (or reinstalling T3 Code) undoes it.
-- Last verified against `0.1.15-nightly.20261207.5864`. Only nightly builds have been checked.
+- Last verified against `0.1.17-nightly.20261214.6214`. Only nightly builds have been checked.
 
 ## Getting fixes
 

@@ -62,7 +62,8 @@ const PATCHES = [
   {
     name: "work groups start expanded (Set now tracks collapsed groups)",
     skip: COLLAPSE.has("groups"),
-    re: new RegExp(`(${ID})\\.expandedWorkGroupIds\\?\\.has\\((${ID})\\)\\?\\?!1`, "g"),
+    // The same Set also holds the subagent lists (`agents:<run>`); the subagent patch below handles those.
+    re: new RegExp(`(?<!\`agents:\\$\\{${ID}\\}\`,${ID}=)(${ID})\\.expandedWorkGroupIds\\?\\.has\\((${ID})\\)\\?\\?!1`, "g"),
     to: (_, state, id) => `!${state}.expandedWorkGroupIds?.has(${id})`,
     count: 4,
   },
@@ -105,21 +106,12 @@ const PATCHES = [
     count: 1,
   },
   {
-    name: "subagent groups start expanded (Set now tracks collapsed groups)",
+    name: "subagent lists show every agent instead of the first 3 (Set now tracks collapsed lists)",
     skip: COLLAPSE.has("subagents"),
-    re: new RegExp(`\\(\\)=>(${ID})\\.workGroupViewState\\.expandedEntries\\.has\\(`, "g"),
-    to: (_, ctx) => `()=>!${ctx}.workGroupViewState.expandedEntries.has(`,
-    count: 1,
-  },
-  {
-    name: "subagent group toggle records collapses instead of expansions",
-    skip: COLLAPSE.has("subagents"),
-    re: new RegExp(
-      `(${ID})\\?(${ID})\\.workGroupViewState\\.expandedEntries\\.add\\((${ID})\\):\\2\\.workGroupViewState\\.expandedEntries\\.delete\\(\\3\\)`,
-      "g",
-    ),
-    to: (_, open, ctx, key) =>
-      `${open}?${ctx}.workGroupViewState.expandedEntries.delete(${key}):${ctx}.workGroupViewState.expandedEntries.add(${key})`,
+    // Since 20261212.6120 a run lists its first 3 subagents with an "N more" toggle kept in the work-group
+    // Set under `agents:<run>`; the toggle itself is the shared work-group toggle, so only the read flips.
+    re: new RegExp(`(=\`agents:\\$\\{${ID}\\}\`,${ID}=)(${ID})\\.expandedWorkGroupIds\\?\\.has\\((${ID})\\)\\?\\?!1`, "g"),
+    to: (_, head, state, id) => `${head}!${state}.expandedWorkGroupIds?.has(${id})`,
     count: 1,
   },
   {
@@ -154,12 +146,13 @@ const PATCHES = [
   },
   {
     name: "'Working for …' row: top divider (it sits at the bottom) and small italic thinking-colored status text",
+    // Since 20261212.6120 the text classes are joined at render time (the row can hold a subagent toggle,
+    // a button shared with the "Worked for …" header, so its own text stays as is) and the divider follows them.
     re: new RegExp(
-      `className:\`border-b border-border\\/60 pb-2 pt-1\`(,children:\\(0,${ID}\\.jsxs\\)\\(\`div\`,\\{className:\`flex h-6 min-w-0 items-baseline gap-2 px-1 )text-sm leading-relaxed text-muted-foreground( tabular-nums\`)`,
+      `(\\(\`flex min-w-0 gap-2 )text-sm leading-relaxed text-muted-foreground( tabular-nums\`,${ID}\\)[^]{0,900}?className:\`)border-b border-border\\/60 pb-2 pt-1\``,
       "g",
     ),
-    to: (_, mid, tail) =>
-      `className:\`border-t border-border/60 pb-1 pt-2\`${mid}text-xs italic leading-relaxed text-secondary-label${tail}`,
+    to: (_, head, mid) => `${head}text-xs italic leading-relaxed text-secondary-label${mid}border-t border-border/60 pb-1 pt-2\``,
     count: 1,
   },
   {
@@ -174,7 +167,7 @@ const PATCHES = [
   {
     name: "'Working for …' shimmer matches the brain icon: muted icon-grey text under the white overlay band",
     re: new RegExp(
-      `(\`Working\\.\\.\\.\`[^]{0,400}?className:\`relative shrink-0 overflow-hidden whitespace-nowrap)\``,
+      `(\`Working\\.\\.\\.\`[^]{0,700}?className:\`relative shrink-0 overflow-hidden whitespace-nowrap)\``,
       "g",
     ),
     to: (_, head) => `${head} text-icon-muted\``,
@@ -236,20 +229,11 @@ const PATCHES = [
   },
   {
     name: "tool-call group grows with its content instead of scrolling past min(18rem, 50dvh)",
-    re: new RegExp(`(let ${ID}=)\`calc\\(min\\(18rem, 50dvh\\) \\+ \\$\\{[^}\`]+\\}px\\)\``, "g"),
+    // Since 20261212.6120 the "fits" check sets a CSS variable (the `var(...)` term) instead of React state,
+    // so the uncapped height can no longer loop renders (React error #185) and needs no patch of its own.
+    // Builds before that need one, so this matches only the CSS-variable form.
+    re: new RegExp(`(let ${ID}=)\`calc\\(min\\(18rem, 50dvh\\) \\+ \\$\\{${ID}\\}px \\+ var\\(\\$\\{${ID}\\}, 0px\\)\\)\``, "g"),
     to: (_, head) => `${head}\`none\``,
-    count: 1,
-  },
-  {
-    name: "tool-call group's 'fits' check ignores its own state, so the uncapped height cannot loop (React error #185)",
-    // With no cap, hysteresis can flip the flag on every render. Keep the smaller threshold
-    // (0 on older builds, 1 on newer ones to tolerate rounding) regardless of the previous state.
-    // Since 20261207.5864 the setter takes an updater (prev=>...); the patch passes the plain boolean.
-    re: new RegExp(
-      `(let (${ID})=(${ID})\\.scrollHeight-\\3\\.clientHeight;${ID}\\()(?:${ID}=>)?\\2<=\\(${ID}\\?(?:(0):${ID}|(1):47)\\)\\)`,
-      "g",
-    ),
-    to: (_, head, overflow, _element, zero, one) => `${head}${overflow}<=${zero ?? one})`,
     count: 1,
   },
   {

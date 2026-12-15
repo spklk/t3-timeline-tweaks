@@ -158,7 +158,7 @@ re-extracted manually.
 
 After a restart of T3 Code, in a thread where the agent thinks and runs tools:
 
-- finished turns, "Thought" rows, tool groups, command/tool rows and subagent groups are expanded (unless
+- finished turns, "Thought" rows, tool groups, command/tool rows and subagent lists are expanded (unless
   opted out with `T3_COLLAPSE`); a finished turn has a "Worked for Xs" header that folds it on click
 - thinking text is small and muted with a thin line down its left edge (or as set with `T3_THOUGHTS`)
 - tool groups, thinking and approval prompts have no inner scrollbars
