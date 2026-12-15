@@ -400,28 +400,28 @@
         "T3_QUESTIONS=detail-size",
         "T3_QUESTIONS=detail-color"
       ]
+    },
+    "15efb8b08fc07ebeef21a5f787424295b2ef91ed:v0.1.17-nightly.20261215.6253": {
+      "checkedAt": "2026-12-15T08:23:24.999Z",
+      "profiles": 14,
+      "failed": []
+    },
+    "15efb8b08fc07ebeef21a5f787424295b2ef91ed:v0.1.17-nightly.20261214.6235": {
+      "checkedAt": "2026-12-15T08:23:30.891Z",
+      "profiles": 14,
+      "failed": []
+    },
+    "15efb8b08fc07ebeef21a5f787424295b2ef91ed:v0.1.17-nightly.20261214.6233": {
+      "checkedAt": "2026-12-15T08:23:36.830Z",
+      "profiles": 14,
+      "failed": []
     }
   },
   "lastScheduledAt": "2026-12-15T01:58:54.531Z",
   "latest": {
-    "tag": "v0.1.17-nightly.20261214.6235",
-    "patch": "eea5f2dcce5d30c565f0d18174bcc83cc127c6e4",
-    "checkedAt": "2026-12-15T01:59:02.754Z",
-    "failed": [
-      "defaults",
-      "T3_COLLAPSE=ok-rows T3_TOOLS=small,box,short",
-      "T3_COLLAPSE=ok-rows T3_TOOLS=small,box,short T3_THOUGHTS=italic,small,strong-line T3_QUESTIONS=heading-size,heading-color,detail-size,detail-color",
-      "T3_COLLAPSE=turns,groups,thinking,rows,subagents T3_THOUGHTS=plain",
-      "T3_COLLAPSE=rows",
-      "T3_COLLAPSE=thinking",
-      "T3_COLLAPSE=ok-rows,thinking",
-      "T3_TOOLS=small",
-      "T3_TOOLS=box",
-      "T3_TOOLS=short",
-      "T3_QUESTIONS=heading-size",
-      "T3_QUESTIONS=heading-color",
-      "T3_QUESTIONS=detail-size",
-      "T3_QUESTIONS=detail-color"
-    ]
+    "tag": "v0.1.17-nightly.20261215.6253",
+    "patch": "15efb8b08fc07ebeef21a5f787424295b2ef91ed",
+    "checkedAt": "2026-12-15T08:23:24.999Z",
+    "failed": []
   }
 }
