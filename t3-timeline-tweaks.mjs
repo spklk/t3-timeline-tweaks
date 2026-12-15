@@ -460,6 +460,31 @@ function notify(message) {
   }
 }
 
+// Optional T3_FIX_WEBHOOK: a URL the re-apply job POSTs to whenever it notifies that a T3 build breaks the
+// patch, so a fix session (e.g. a webhook-triggered T3 scheduled task) can start at once. JSON body:
+// { source, kind: "upcoming" | "failed", tag, installed, message }. The URL goes to curl on stdin, never argv.
+// True when the request succeeded.
+function callFixWebhook(kind, tag, message) {
+  const url = process.env.T3_FIX_WEBHOOK;
+  if (!url) return false;
+  let installed = "unknown";
+  try {
+    installed = appVersion();
+  } catch {}
+  const body = JSON.stringify({ source: "t3-timeline-tweaks", kind, tag, installed, message });
+  try {
+    execFileSync("curl", ["-fsS", "--max-time", "30", "-K", "-", "-H", "content-type: application/json", "--data-binary", body], {
+      input: `url = ${JSON.stringify(url)}\n`,
+      stdio: ["pipe", "ignore", "pipe"],
+    });
+    log(`Fix webhook called (${kind} ${tag}).`);
+    return true;
+  } catch (error) {
+    log(`WARNING: Fix webhook failed: ${error.stderr?.toString().trim() || error.message}`);
+    return false;
+  }
+}
+
 // apply and restore write to the archive; a backup is only ever read (dry-run, status).
 function refuseBackupTarget() {
   const inside = path.relative(path.resolve(BACKUP_DIR), path.resolve(ASAR));
@@ -617,7 +642,8 @@ function warnUpcoming(state) {
   const version = latest.tag.replace(/^v/, "");
   const message = `T3 ${version} is out and breaks the patch (${latest.failed.length} option sets fail in the nightly checker); your T3 is still patched. Fix it before T3 updates: AGENTS.md section 6.`;
   log(`WARNING: ${message}`);
-  if (notify(message)) fs.writeFileSync(LAST_UPCOMING, latest.tag);
+  const called = callFixWebhook("upcoming", latest.tag, message);
+  if (notify(called ? `${message} A fix session was requested.` : message) || called) fs.writeFileSync(LAST_UPCOMING, latest.tag);
 }
 
 // True when this error for this T3 version was already notified; otherwise records it.
@@ -761,7 +787,7 @@ function installAgent() {
   <key>Label</key><string>${LABEL}</string>
   <key>ProgramArguments</key>
   <array><string>${xml(process.execPath)}</string><string>${xml(script)}</string><string>apply</string><string>--quiet</string></array>
-  <key>EnvironmentVariables</key><dict><key>T3_APP</key><string>${xml(ASAR)}</string>${COLLAPSE.size ? `<key>T3_COLLAPSE</key><string>${[...COLLAPSE].join(",")}</string>` : ""}${process.env.T3_THOUGHTS ? `<key>T3_THOUGHTS</key><string>${[...THOUGHTS].join(",")}</string>` : ""}${TOOLS.size ? `<key>T3_TOOLS</key><string>${[...TOOLS].join(",")}</string>` : ""}${QUESTIONS.size ? `<key>T3_QUESTIONS</key><string>${[...QUESTIONS].join(",")}</string>` : ""}</dict>
+  <key>EnvironmentVariables</key><dict><key>T3_APP</key><string>${xml(ASAR)}</string>${COLLAPSE.size ? `<key>T3_COLLAPSE</key><string>${[...COLLAPSE].join(",")}</string>` : ""}${process.env.T3_THOUGHTS ? `<key>T3_THOUGHTS</key><string>${[...THOUGHTS].join(",")}</string>` : ""}${TOOLS.size ? `<key>T3_TOOLS</key><string>${[...TOOLS].join(",")}</string>` : ""}${QUESTIONS.size ? `<key>T3_QUESTIONS</key><string>${[...QUESTIONS].join(",")}</string>` : ""}${process.env.T3_FIX_WEBHOOK ? `<key>T3_FIX_WEBHOOK</key><string>${xml(process.env.T3_FIX_WEBHOOK)}</string>` : ""}</dict>
   <key>WatchPaths</key><array><string>${xml(ASAR)}</string></array>
   <key>RunAtLoad</key><true/>
   <key>StartInterval</key><integer>1800</integer>
@@ -771,7 +797,9 @@ function installAgent() {
 </plist>
 `;
   fs.mkdirSync(path.dirname(PLIST), { recursive: true });
-  fs.writeFileSync(PLIST, plist);
+  // Owner-only: T3_FIX_WEBHOOK's URL carries its access token.
+  fs.writeFileSync(PLIST, plist, { mode: 0o600 });
+  fs.chmodSync(PLIST, 0o600);
   const domain = `gui/${process.getuid()}`;
   try {
     execFileSync("launchctl", ["bootout", `${domain}/${LABEL}`], { stdio: "ignore" });
@@ -829,6 +857,16 @@ try {
         : "\nThe app directory is not writable. Re-run with sudo (e.g. sudo -E node ...) for system installs such as /opt.";
   }
   log(`ERROR: ${error.message}`);
-  if (quiet && IS_MAC && !alreadyNotified(error.message)) notify(`Patch failed: ${error.message}`);
+  if (quiet && IS_MAC && !alreadyNotified(error.message)) {
+    let called = false;
+    if (error.message.includes("T3 changed and this copy doesn't handle it")) {
+      let tag = "unknown";
+      try {
+        tag = `v${appVersion()}`;
+      } catch {}
+      called = callFixWebhook("failed", tag, error.message);
+    }
+    notify(`Patch failed${called ? " (fix session requested)" : ""}: ${error.message}`);
+  }
   process.exit(1);
 }

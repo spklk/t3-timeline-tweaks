@@ -76,7 +76,7 @@ function api(token, repo, endpoint, options = {}) {
     ...options,
     headers: {
       accept: "application/vnd.github+json",
-      authorization: `Bearer ${token}`,
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
       "x-github-api-version": "2022-11-28",
       ...options.headers,
     },
@@ -376,6 +376,16 @@ function runLocal(asar) {
   if (failed) process.exitCode = 1;
 }
 
+// `--download <tag> <dir>`: fetch one T3 nightly's app.asar into <dir> (SHA-256 verified) and print its path,
+// so a nightly that is not installed yet can be checked with --local and patched against with T3_APP.
+async function runDownload(tag, directory) {
+  if (!NIGHTLY_TAG.test(tag ?? "") || !directory) throw new Error("Usage: node scripts/check-t3-nightly.mjs --download <nightly tag> <dir>");
+  fs.mkdirSync(directory, { recursive: true });
+  const token = process.env.GITHUB_TOKEN;
+  const release = await api(token, "pingdotgg/t3code", `/releases/tags/${tag}`);
+  console.log(await downloadArchive(token, "pingdotgg/t3code", release, path.resolve(directory)));
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (process.argv[2] === "--local") {
     try {
@@ -384,6 +394,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       console.error(error.message);
       process.exitCode = 1;
     }
+  } else if (process.argv[2] === "--download") {
+    runDownload(process.argv[3], process.argv[4]).catch((error) => {
+      console.error(error.message);
+      process.exitCode = 1;
+    });
   } else {
     main().catch((error) => {
       console.error(error.stack ?? error);

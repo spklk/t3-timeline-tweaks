@@ -99,6 +99,10 @@ installed T3 breaks the patch, so it can be fixed (section 6) before T3 updates,
 schedule has not run for over 24 hours. GitHub can stop a schedule silently; disabling and re-enabling
 the workflow re-registers it.
 
+With `T3_FIX_WEBHOOK` set, `install-agent` stores that URL and the agent POSTs to it whenever it notifies
+that a build breaks the patch, so a fix session can start at once (README.md, "Getting fixes"). Like the
+`T3_*` options, pass it again on every `install-agent` run, or the new plist drops it.
+
 The agent runs the `node` binary that ran `install-agent`, and that binary needs the App Management permission
 from section 2. With Homebrew the path is version-specific: after `brew upgrade node`, grant the new
 path and re-run `install-agent`.
@@ -188,6 +192,8 @@ To update them:
 
 1. Extract the bundle: `npx -y @electron/asar extract "<app.asar>" /tmp/t3x/out` (errors about unpacked
    files can be ignored). Open the `out/apps/server/dist/client/assets/*.js` file that contains `expandedWorkGroupIds`.
+   For a nightly that is not installed yet (an early warning), fetch its archive first with
+   `node scripts/check-t3-nightly.mjs --download <tag> <dir>`, and use `T3_APP=<dir>/app.asar` for every `dry-run`.
 2. `dry-run` lists every failing patch at once. For each, find its anchor string, look at the new code around it, and adjust `re` and `count`.
    If the feature disappeared upstream, drop the patch.
 3. Test without writing to the app. If `scripts/check-t3-nightly.mjs` is present, one command dry-runs
