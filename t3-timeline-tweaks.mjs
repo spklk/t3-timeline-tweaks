@@ -108,7 +108,7 @@ const PATCHES = [
   {
     name: "subagent lists show every agent instead of the first 3 (Set now tracks collapsed lists)",
     skip: COLLAPSE.has("subagents"),
-    // Since 20261212.6120 a run lists its first 3 subagents with an "N more" toggle kept in the work-group
+    // By 20261214.6214 a run lists its first 3 subagents with an "N more" toggle kept in the work-group
     // Set under `agents:<run>`; the toggle itself is the shared work-group toggle, so only the read flips.
     re: new RegExp(`(=\`agents:\\$\\{${ID}\\}\`,${ID}=)(${ID})\\.expandedWorkGroupIds\\?\\.has\\((${ID})\\)\\?\\?!1`, "g"),
     to: (_, head, state, id) => `${head}!${state}.expandedWorkGroupIds?.has(${id})`,
@@ -146,7 +146,7 @@ const PATCHES = [
   },
   {
     name: "'Working for …' row: top divider (it sits at the bottom) and small italic thinking-colored status text",
-    // Since 20261212.6120 the text classes are joined at render time (the row can hold a subagent toggle,
+    // By 20261214.6214 the text classes are joined at render time (the row can hold a subagent toggle,
     // a button shared with the "Worked for …" header, so its own text stays as is) and the divider follows them.
     re: new RegExp(
       `(\\(\`flex min-w-0 gap-2 )text-sm leading-relaxed text-muted-foreground( tabular-nums\`,${ID}\\)[^]{0,900}?className:\`)border-b border-border\\/60 pb-2 pt-1\``,
@@ -229,7 +229,7 @@ const PATCHES = [
   },
   {
     name: "tool-call group grows with its content instead of scrolling past min(18rem, 50dvh)",
-    // Since 20261212.6120 the "fits" check sets a CSS variable (the `var(...)` term) instead of React state,
+    // By 20261214.6214 the "fits" check sets a CSS variable (the `var(...)` term) instead of React state,
     // so the uncapped height can no longer loop renders (React error #185) and needs no patch of its own.
     // Builds before that need one, so this matches only the CSS-variable form.
     re: new RegExp(`(let ${ID}=)\`calc\\(min\\(18rem, 50dvh\\) \\+ \\$\\{${ID}\\}px \\+ var\\(\\$\\{${ID}\\}, 0px\\)\\)\``, "g"),
