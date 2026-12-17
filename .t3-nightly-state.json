@@ -498,17 +498,28 @@
       "checkedAt": "2026-12-17T01:48:26.487Z",
       "profiles": 14,
       "failed": []
+    },
+    "9ae1f4ee5f42f3f6412ebae8f798011d1e89598f:v0.1.17-nightly.20261217.6360": {
+      "checkedAt": "2026-12-17T08:27:58.630Z",
+      "profiles": 14,
+      "failed": []
+    },
+    "9ae1f4ee5f42f3f6412ebae8f798011d1e89598f:v0.1.17-nightly.20261217.6347": {
+      "checkedAt": "2026-12-17T08:28:06.186Z",
+      "profiles": 14,
+      "failed": []
+    },
+    "9ae1f4ee5f42f3f6412ebae8f798011d1e89598f:v0.1.17-nightly.20261216.6345": {
+      "checkedAt": "2026-12-17T08:28:13.679Z",
+      "profiles": 14,
+      "failed": []
     }
   },
   "lastScheduledAt": "2026-12-17T01:48:08.950Z",
   "latest": {
-    "tag": "v0.1.17-nightly.20261217.6347",
-    "patch": "a58c7117b719a31c39111dafd36c2af5f60dabc6",
-    "checkedAt": "2026-12-17T01:48:15.649Z",
-    "failed": [
-      "T3_COLLAPSE=ok-rows T3_TOOLS=small,box,short",
-      "T3_COLLAPSE=ok-rows T3_TOOLS=small,box,short T3_THOUGHTS=italic,small,strong-line T3_QUESTIONS=heading-size,heading-color,detail-size,detail-color",
-      "T3_TOOLS=short"
-    ]
+    "tag": "v0.1.17-nightly.20261217.6360",
+    "patch": "9ae1f4ee5f42f3f6412ebae8f798011d1e89598f",
+    "checkedAt": "2026-12-17T08:27:58.630Z",
+    "failed": []
   }
 }
