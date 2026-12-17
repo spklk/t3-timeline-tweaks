@@ -204,7 +204,11 @@ const PATCHES = [
   {
     name: "changed-file titles show the home directory as ~ (T3_TOOLS short)",
     skip: !TOOLS.has("short"),
-    re: new RegExp(`(let (${ID})=${ID}\\(${ID},${ID}\\))(;return ${ID}\\.changedFiles\\.length===1\\?\\2:)`, "g"),
+    // Since 20261217.6347 the single-file branch tries a formatter with the same path before falling back to it.
+    re: new RegExp(
+      `(let (${ID})=${ID}\\(${ID},${ID}\\))(;return (${ID})\\.changedFiles\\.length===1\\?(?:${ID}\\(\\4,${ID},\\2\\)\\?\\?)?\\2:)`,
+      "g",
+    ),
     to: (_, head, _r, tail) => `${head}${TILDE}${tail}`,
     count: 1,
   },
