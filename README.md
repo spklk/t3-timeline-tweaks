@@ -146,8 +146,9 @@ asar integrity hashes are updated.
 
 - Every patch must match an exact number of times, or nothing is written. When T3 ships code the
   patches don't recognise, `apply` aborts and the app stays untouched. The re-apply job then pulls this
-  clone (fast-forward only) and applies again once a fix is published, and the macOS agent notifies
-  once per T3 version and error. If no fix is published, AGENTS.md section 6 explains how to update the regexes.
+  clone (fast-forward only) and applies again once a fix is published, except when it runs as root (the
+  Linux apt hook), and the macOS agent notifies once per T3 version and error. If no fix is
+  published, AGENTS.md section 6 explains how to update the regexes.
 - This modifies a signed app. It is not supported by T3; use it at your own risk.
   `restore` (or reinstalling T3 Code) undoes it.
 - Last verified against `0.1.17-nightly.20261217.6347`. Only nightly builds have been checked.
