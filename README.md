@@ -154,9 +154,11 @@ asar integrity hashes are updated.
 
 ## Getting fixes
 
-Nothing updates your clone by itself. When a T3 update breaks the patch, a fixed version usually follows
-here. To hear about it, click **Watch → Custom → Releases** on GitHub; a release is published automatically
-whenever the script changes. Then, from your clone:
+When a T3 update breaks the patch, a fixed version usually follows here. The macOS and Windows re-apply
+jobs get it by themselves: when the patch stops matching, they pull this clone (fast-forward only, so
+conflicting local edits block it) and apply again. The Linux apt hook runs as root and skips the pull, and
+without a re-apply job nothing updates your clone. To hear about fixes, click **Watch → Custom → Releases**
+on GitHub; a release is published automatically whenever the script changes. Then, from your clone:
 
 ```sh
 git pull
