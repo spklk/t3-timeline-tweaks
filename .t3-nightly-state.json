@@ -1,5 +1,5 @@
 {
-  "cursorTag": "v0.1.18-nightly.20261221.6559",
+  "cursorTag": "v0.1.18-nightly.20261221.6587",
   "checked": {
     "e7c0099224fb37c22e27b4ff555488f9dfba5755:v0.1.15-nightly.20261207.5864": {
       "checkedAt": "2026-12-08T00:04:57.653Z",
@@ -593,13 +593,68 @@
       "checkedAt": "2026-12-21T10:45:13.334Z",
       "profiles": 14,
       "failed": []
+    },
+    "c3aff4439718e6b100afb089e5cd1a06103092b2:v0.1.18-nightly.20261221.6587": {
+      "checkedAt": "2026-12-21T21:08:19.331Z",
+      "profiles": 14,
+      "failed": [
+        "defaults",
+        "T3_COLLAPSE=ok-rows T3_TOOLS=small,box,short",
+        "T3_COLLAPSE=ok-rows T3_TOOLS=small,box,short T3_THOUGHTS=italic,small,strong-line T3_QUESTIONS=heading-size,heading-color,detail-size,detail-color",
+        "T3_COLLAPSE=turns,groups,thinking,rows,subagents T3_THOUGHTS=plain",
+        "T3_COLLAPSE=rows",
+        "T3_COLLAPSE=thinking",
+        "T3_COLLAPSE=ok-rows,thinking",
+        "T3_TOOLS=small",
+        "T3_TOOLS=box",
+        "T3_TOOLS=short",
+        "T3_QUESTIONS=heading-size",
+        "T3_QUESTIONS=heading-color",
+        "T3_QUESTIONS=detail-size",
+        "T3_QUESTIONS=detail-color"
+      ]
+    },
+    "c3aff4439718e6b100afb089e5cd1a06103092b2:v0.1.18-nightly.20261221.6574": {
+      "checkedAt": "2026-12-21T21:08:25.267Z",
+      "profiles": 14,
+      "failed": [
+        "defaults",
+        "T3_COLLAPSE=ok-rows T3_TOOLS=small,box,short",
+        "T3_COLLAPSE=ok-rows T3_TOOLS=small,box,short T3_THOUGHTS=italic,small,strong-line T3_QUESTIONS=heading-size,heading-color,detail-size,detail-color",
+        "T3_COLLAPSE=turns,groups,thinking,rows,subagents T3_THOUGHTS=plain",
+        "T3_COLLAPSE=rows",
+        "T3_COLLAPSE=thinking",
+        "T3_COLLAPSE=ok-rows,thinking",
+        "T3_TOOLS=small",
+        "T3_TOOLS=box",
+        "T3_TOOLS=short",
+        "T3_QUESTIONS=heading-size",
+        "T3_QUESTIONS=heading-color",
+        "T3_QUESTIONS=detail-size",
+        "T3_QUESTIONS=detail-color"
+      ]
     }
   },
-  "lastScheduledAt": "2026-12-21T10:45:05.602Z",
+  "lastScheduledAt": "2026-12-21T21:08:11.740Z",
   "latest": {
-    "tag": "v0.1.18-nightly.20261221.6559",
+    "tag": "v0.1.18-nightly.20261221.6587",
     "patch": "c3aff4439718e6b100afb089e5cd1a06103092b2",
-    "checkedAt": "2026-12-21T10:45:13.334Z",
-    "failed": []
+    "checkedAt": "2026-12-21T21:08:19.331Z",
+    "failed": [
+      "defaults",
+      "T3_COLLAPSE=ok-rows T3_TOOLS=small,box,short",
+      "T3_COLLAPSE=ok-rows T3_TOOLS=small,box,short T3_THOUGHTS=italic,small,strong-line T3_QUESTIONS=heading-size,heading-color,detail-size,detail-color",
+      "T3_COLLAPSE=turns,groups,thinking,rows,subagents T3_THOUGHTS=plain",
+      "T3_COLLAPSE=rows",
+      "T3_COLLAPSE=thinking",
+      "T3_COLLAPSE=ok-rows,thinking",
+      "T3_TOOLS=small",
+      "T3_TOOLS=box",
+      "T3_TOOLS=short",
+      "T3_QUESTIONS=heading-size",
+      "T3_QUESTIONS=heading-color",
+      "T3_QUESTIONS=detail-size",
+      "T3_QUESTIONS=detail-color"
+    ]
   }
 }
