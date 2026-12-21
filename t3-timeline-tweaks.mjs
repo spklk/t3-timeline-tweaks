@@ -148,11 +148,12 @@ const PATCHES = [
     name: "'Working for …' row: top divider (it sits at the bottom) and small italic thinking-colored status text",
     // By 20261214.6214 the text classes are joined at render time (the row can hold a subagent toggle,
     // a button shared with the "Worked for …" header, so its own text stays as is) and the divider follows them.
+    // Since 20261221.6587 the divider also has `select-none`, which stays as is.
     re: new RegExp(
-      `(\\(\`flex min-w-0 gap-2 )text-sm leading-relaxed text-muted-foreground( tabular-nums\`,${ID}\\)[^]{0,900}?className:\`)border-b border-border\\/60 pb-2 pt-1\``,
+      `(\\(\`flex min-w-0 gap-2 )text-sm leading-relaxed text-muted-foreground( tabular-nums\`,${ID}\\)[^]{0,900}?className:\`)border-b border-border\\/60 pb-2 pt-1((?: select-none)?\`)`,
       "g",
     ),
-    to: (_, head, mid) => `${head}text-xs italic leading-relaxed text-secondary-label${mid}border-t border-border/60 pb-1 pt-2\``,
+    to: (_, head, mid, tail) => `${head}text-xs italic leading-relaxed text-secondary-label${mid}border-t border-border/60 pb-1 pt-2${tail}`,
     count: 1,
   },
   {
