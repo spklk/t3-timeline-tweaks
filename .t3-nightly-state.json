@@ -785,27 +785,28 @@
         "T3_QUESTIONS=detail-size",
         "T3_QUESTIONS=detail-color"
       ]
+    },
+    "d98a81717913ea4a063813cebe62ff3e7f7da1e4:v0.1.18-nightly.20261226.6805": {
+      "checkedAt": "2026-12-26T02:33:05.680Z",
+      "profiles": 14,
+      "failed": []
+    },
+    "d98a81717913ea4a063813cebe62ff3e7f7da1e4:v0.1.18-nightly.20261225.6803": {
+      "checkedAt": "2026-12-26T02:33:12.116Z",
+      "profiles": 14,
+      "failed": []
+    },
+    "d98a81717913ea4a063813cebe62ff3e7f7da1e4:v0.1.18-nightly.20261225.6800": {
+      "checkedAt": "2026-12-26T02:33:18.258Z",
+      "profiles": 14,
+      "failed": []
     }
   },
   "lastScheduledAt": "2026-12-26T01:16:07.612Z",
   "latest": {
     "tag": "v0.1.18-nightly.20261226.6805",
-    "patch": "a80060f256a72b21d2e96a6c801b8851e933d631",
-    "checkedAt": "2026-12-26T01:16:15.933Z",
-    "failed": [
-      "defaults",
-      "T3_COLLAPSE=ok-rows T3_TOOLS=small,box,short",
-      "T3_COLLAPSE=ok-rows T3_TOOLS=small,box,short T3_THOUGHTS=italic,small,strong-line T3_QUESTIONS=heading-size,heading-color,detail-size,detail-color",
-      "T3_COLLAPSE=rows",
-      "T3_COLLAPSE=thinking",
-      "T3_COLLAPSE=ok-rows,thinking",
-      "T3_TOOLS=small",
-      "T3_TOOLS=box",
-      "T3_TOOLS=short",
-      "T3_QUESTIONS=heading-size",
-      "T3_QUESTIONS=heading-color",
-      "T3_QUESTIONS=detail-size",
-      "T3_QUESTIONS=detail-color"
-    ]
+    "patch": "d98a81717913ea4a063813cebe62ff3e7f7da1e4",
+    "checkedAt": "2026-12-26T02:33:05.680Z",
+    "failed": []
   }
 }
