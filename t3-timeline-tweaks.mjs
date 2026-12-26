@@ -85,12 +85,17 @@ const PATCHES = [
   {
     name: "thought and tool rows start expanded (Set now tracks rows flipped from the default)",
     skip: COLLAPSE.has("thinking") && COLLAPSE.has("rows"),
-    // The row's Set is picked once (thread view state, else the work-group state) and read in a lazy initializer.
+    // The lazy initializer reads the row's Set inline or, as of 20261226.6805, in a helper after the row toggle.
     re: new RegExp(
-      `(${ID}\\?\\.state\\.expandedEntries\\?\\?${ID}\\.workGroupViewState\\.expandedEntries,${ID};[^;]*?\\(\\)=>)(${ID})\\.has\\((${ID})\\.id\\)`,
+      `(${ID}\\?\\.state\\.expandedEntries\\?\\?${ID}\\.workGroupViewState\\.expandedEntries,${ID};[^;]*?\\(\\)=>)(${ID})\\.has\\((${ID})\\.id\\)|` +
+        `(\\.onToggleWorkEntry\\(${ID}\\),[^{};]{0,180}\\}\\}function ${ID}\\((${ID}),(${ID})\\)\\{return\\(\\)=>)\\5\\.has\\(\\6\\.id\\)(?=\\})`,
       "g",
     ),
-    to: (_, head, set, entry) => `${head}${set}.has(${entry}.id)!==(${rowsOpen(entry)})`,
+    to: (_, inline, set, entry, hoisted, helperSet, helperEntry) => {
+      set ??= helperSet;
+      entry ??= helperEntry;
+      return `${inline ?? hoisted}${set}.has(${entry}.id)!==(${rowsOpen(entry)})`;
+    },
     count: 1,
   },
   {
