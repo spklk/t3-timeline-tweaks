@@ -75,7 +75,7 @@ Press **Cmd+Option** on macOS or **Ctrl+Alt** elsewhere, plus one of these keys:
 | `G` | Tool groups |
 | `R` | Thinking rows |
 | `X` | Command and tool rows |
-| `S` | Subagent lists |
+| `S` | Subagent lists (only in turns with more than three subagents) |
 
 Shortcuts work in the message box, but not in the terminal. They change the current defaults for all
 threads and clear manual choices for the affected items. Thinking and tool rows share those choices,
