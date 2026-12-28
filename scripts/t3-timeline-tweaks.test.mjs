@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import { patchStartPage, TURN_PATCH } from "../t3-timeline-tweaks.mjs";
 
@@ -87,7 +92,7 @@ test("shortcuts work in the composer but ignore other modifiers, repeats, IME, t
   const terminal = { isConnected: true, closest: () => ({ dataset: { terminalOwner: "drawer" } }) };
   for (const override of [
     { altKey: false }, { ctrlKey: true }, { metaKey: false }, { shiftKey: true },
-    { repeat: true }, { isComposing: true }, { keyCode: 229 }, { getModifierState: () => true }, { target: terminal },
+    { repeat: true }, { isComposing: true }, { keyCode: 229 }, { target: terminal },
   ]) assert.equal(press("KeyU", override), false);
   assert.equal(press("KeyP"), false);
   document.activeElement = terminal;
@@ -179,4 +184,20 @@ test("patched Find/citation reveal, manual click and temporary interruption work
     const manuallyClosed = toggle(auto, id);
     assert.equal(interrupt(manuallyClosed, interrupted, next), manuallyClosed);
   }
+});
+
+test("AltGraph is ignored on Windows and Linux only; some Mac browsers report Option as AltGraph", () => {
+  const altGraph = { getModifierState: () => true };
+  assert.equal(start([], "Win32").press("KeyU", altGraph), false);
+  assert.equal(start([], "MacIntel").press("KeyU", altGraph), true);
+});
+
+test("the script still runs when it is started through a symlink", (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "t3xt-link-"));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const link = path.join(directory, "linked.mjs");
+  fs.symlinkSync(fileURLToPath(new URL("../t3-timeline-tweaks.mjs", import.meta.url)), link);
+  const result = spawnSync(process.execPath, [link, "no-such-command"], { encoding: "utf8" });
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /^Usage: /);
 });

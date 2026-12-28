@@ -561,7 +561,7 @@ function timelineShortcuts(collapsed) {
   const kindFor = (event) => {
     if (event.repeat || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
         event.shiftKey || !event.altKey || event.metaKey !== mac || event.ctrlKey === mac ||
-        event.getModifierState("AltGraph")) return;
+        !mac && event.getModifierState("AltGraph")) return; // some Mac browsers report Option as AltGraph
     if (Object.hasOwn(keys, event.code)) return keys[event.code];
   };
   const handle = (event) => {
@@ -1065,7 +1065,8 @@ function main() {
     log(`ERROR: ${error.message}`);
     if (quiet && IS_MAC && !alreadyNotified(error.message)) {
       let called = false;
-      if (error.message.includes("T3 changed and this copy doesn't handle it")) {
+      // Any patched file can break, not only the timeline (same test as isPatchFailure in the nightly checker).
+      if (/matched \d+x, expected \d+x|grew by \d+ bytes|not valid JavaScript/.test(error.message)) {
         let tag = "unknown";
         try {
           tag = `v${appVersion()}`;
@@ -1078,4 +1079,5 @@ function main() {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+// Tests import this file. import.meta.url is the real path, so resolve links or a symlinked clone would do nothing.
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) main();
