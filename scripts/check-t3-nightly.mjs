@@ -147,10 +147,11 @@ function dryRun(script, asar, options = {}) {
   };
 }
 
-// Dry-run with one option set, then `node --check` the patched bundle it wrote.
+// Dry-run with one option set, then `node --check` each patched script.
 export function checkProfile(script, asar, env, directory) {
   const out = path.join(directory, "patched.mjs");
-  const outputs = env.T3_QUESTIONS ? [out, `${out}.questions.mjs`] : [out];
+  const outputs = [out, `${out}.start.js`];
+  if (env.T3_QUESTIONS) outputs.push(`${out}.questions.mjs`);
   for (const file of outputs) fs.rmSync(file, { force: true });
   const result = dryRun(script, asar, { ...env, T3_DRY_RUN_OUT: out });
   if (!result.passed) return result;
@@ -159,7 +160,7 @@ export function checkProfile(script, asar, env, directory) {
     const syntax = spawnSync(process.execPath, ["--check", file], { encoding: "utf8" });
     if (syntax.error) throw syntax.error;
     if (syntax.status !== 0) {
-      return { passed: false, output: `Patched bundle is not valid JavaScript:\n${syntax.stderr.trim()}` };
+      return { passed: false, output: `${path.basename(file)} is not valid JavaScript:\n${syntax.stderr.trim()}` };
     }
   }
   return result;

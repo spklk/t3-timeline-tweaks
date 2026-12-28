@@ -64,9 +64,30 @@ node t3-timeline-tweaks.mjs install-agent    # macOS: re-apply automatically aft
 node t3-timeline-tweaks.mjs uninstall-agent  # macOS
 ```
 
+## Keyboard shortcuts
+
+Press **Cmd+Option** on macOS or **Ctrl+Alt** elsewhere, plus one of these keys:
+
+| Key | Toggles |
+|---|---|
+| `O` | Everything |
+| `U` | Finished turns |
+| `G` | Tool groups |
+| `R` | Thinking rows |
+| `X` | Command and tool rows |
+| `S` | Subagent lists |
+
+Shortcuts work in the message box, but not in the terminal. They change the current defaults for all
+threads and clear manual choices for the affected items. Thinking and tool rows share those choices,
+so toggling either can reset both. **Everything** collapses all kinds if any kind defaults to open;
+otherwise it opens all of them. With `ok-rows`, collapsed command and tool rows still show failures.
+On restart, `T3_COLLAPSE` sets the defaults again.
+
+## Settings
+
 Each "start expanded" default above can be switched off with `T3_COLLAPSE`, a comma-separated list
 of `turns` (finished turns), `groups`, `thinking`, `rows` (command/tool rows) and `subagents`. Those keep
-T3's collapsed default. `ok-rows` is `rows` except that failed commands and tools still start open (T3's
+T3's collapsed default. `ok-rows` is `rows` except that failed commands and tools stay open (T3's
 own "tool call failed" check: exit code, failed or declined status, error output):
 
 ```sh
@@ -140,9 +161,9 @@ Keep the clone where it is: the agent and the backup live in it.
 
 ## How it works and caveats
 
-It edits the minified timeline bundle (currently `ReadOnlyThreadTimeline-*.js`, earlier `useTimelineFollow-*.js` and `_chat-*.js`) inside T3's `app.asar` in place
-with a list of regex patches (`PATCHES` in the script). The bundle keeps the same byte size, and the
-asar integrity hashes are updated.
+It edits the minified timeline bundle (`ReadOnlyThreadTimeline-*.js`), the `index.html` start page,
+and optionally the question-card bundle inside T3's `app.asar`. Each file keeps the same byte size,
+and the archive's integrity hashes are updated.
 
 - Every patch must match an exact number of times, or nothing is written. When T3 ships code the
   patches don't recognise, `apply` aborts and the app stays untouched. The re-apply job then pulls this
@@ -151,7 +172,9 @@ asar integrity hashes are updated.
   published, AGENTS.md section 6 explains how to update the regexes.
 - This modifies a signed app. It is not supported by T3; use it at your own risk.
   `restore` (or reinstalling T3 Code) undoes it.
-- Last verified against `0.1.18-nightly.20261226.6805`. Only nightly builds have been checked.
+- To update an already patched copy on the same T3 version, restore before applying. If a restart
+  still shows the old timeline, use **View → Force Reload**.
+- Last verified against `0.1.19-nightly.20261227.6898`. Only nightly builds have been checked.
 
 ## Getting fixes
 

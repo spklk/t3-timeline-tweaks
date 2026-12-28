@@ -165,6 +165,8 @@ After a restart of T3 Code, in a thread where the agent thinks and runs tools:
 
 - finished turns, "Thought" rows, tool groups, command/tool rows and subagent lists are expanded (unless
   opted out with `T3_COLLAPSE`); a finished turn has a "Worked for Xs" header that folds it on click
+- the [keyboard shortcuts](README.md#keyboard-shortcuts) toggle those items without a reload; try them
+  from the message box, then use Find to reveal a match inside a folded turn
 - thinking text is small and muted with a thin line down its left edge (or as set with `T3_THOUGHTS`)
 - tool groups, thinking and approval prompts have no inner scrollbars
 - while the agent works, a small italic shimmering "Working for Xs" line sits at the bottom
@@ -184,9 +186,10 @@ Linux: `sudo rm /etc/apt/apt.conf.d/99-t3-timeline-tweaks`.
 First run `git pull` in this clone and `dry-run` again: a fix may already be published. Only if it still
 fails, update the patches yourself as below.
 
-The patches are regexes over T3's minified timeline bundle (`apps/server/dist/client/assets/ReadOnlyThreadTimeline-*.js`, earlier `useTimelineFollow-*.js` and `_chat-*.js`)
-inside `app.asar`. Minified identifiers change between builds, so the regexes use the `ID` wildcard
-and anchor on stable strings: class names, `"Working for "`, `expandedWorkGroupIds`,
+The patches edit T3's minified timeline bundle (`apps/server/dist/client/assets/ReadOnlyThreadTimeline-*.js`)
+and start page (`apps/server/dist/client/index.html`) inside `app.asar`. The shortcut handler lives in
+the start page's boot script. Minified identifiers change between builds, so the regexes use the `ID`
+wildcard and anchor on stable strings: class names, `"Working for "`, `expandedWorkGroupIds`,
 `calc(min(18rem, 50dvh)`, and so on. Each entry in `PATCHES` has a `name` that says what it does.
 
 To update them:
@@ -212,13 +215,14 @@ To update them:
    ```sh
    T3_DRY_RUN_OUT=/tmp/t3x/check.mjs node t3-timeline-tweaks.mjs dry-run
    node --check /tmp/t3x/check.mjs
+   node --check /tmp/t3x/check.mjs.start.js
    ```
 
    If `T3_QUESTIONS` is set, also syntax-check `/tmp/t3x/check.mjs.questions.mjs`.
 
    Then `rm -rf /tmp/t3x`.
 
-4. The patched bundle must not be larger than the original (the script reports `grew by N bytes`). Keep
+4. Patched files must not be larger than their originals (the script reports `grew by N bytes`). Keep
    replacements no longer than what they replace.
 5. Apply for real, have the user restart T3 Code and check section 4. **Before running a manual `apply`,
    read the re-apply job's `T3_*` options** (macOS: `EnvironmentVariables` in

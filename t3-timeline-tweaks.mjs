@@ -7,12 +7,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { Script } from "node:vm";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const IS_MAC = process.platform === "darwin";
 const IS_WIN = process.platform === "win32";
-const ASAR = findAsar();
-const ASSETS_DIR = "apps/server/dist/client/assets";
+let ASAR;
+const CLIENT_DIR = "apps/server/dist/client";
 const BACKUP_DIR = process.env.T3_BACKUP_DIR ?? path.join(HERE, "backup");
 const LABEL = "local.t3-timeline-tweaks";
 const PLIST = path.join(os.homedir(), "Library/LaunchAgents", `${LABEL}.plist`);
@@ -31,19 +32,12 @@ const QUESTIONS = new Set((process.env.T3_QUESTIONS ?? "").split(",").map((s) =>
 // ok-rows is rows except that failed commands/tools still start open.
 const COLLAPSE_OPTIONS = ["turns", "groups", "thinking", "rows", "ok-rows", "subagents"];
 const COLLAPSE = new Set((process.env.T3_COLLAPSE ?? "").split(",").map((s) => s.trim()).filter(Boolean));
-// Which work rows start open. The expandedEntries Set then holds the rows flipped from that default.
 // T3's own "tool call failed" check (exit code, failed/declined status, error output), which the timeline
-// bundle imports under a per-build name; patchText finds that name before ok-rows uses it. The anchor is the
-// tool group's "last entry failed" test (since 20261207.5864 the run-fold test wraps the check in another helper).
+// bundle imports under a per-build name. The anchor is the tool group's "last entry failed" test.
 const FAILED_FN_RE = new RegExp(`toolLifecycleStatus!==\`declined\`&&(${ID})\\(${ID}\\.entry\\)`, "g");
+const OK_ROWS = COLLAPSE.has("ok-rows") && !COLLAPSE.has("rows");
 let failedFn = null;
-const failed = (entry) => `${failedFn}(${entry})`;
-const rowsOpen = (entry) => {
-  const thoughts = !COLLAPSE.has("thinking");
-  if (COLLAPSE.has("rows")) return `${entry}.itemType===\`reasoning\``;
-  if (COLLAPSE.has("ok-rows")) return thoughts ? `${entry}.itemType===\`reasoning\`||${failed(entry)}` : failed(entry);
-  return thoughts ? "!0" : `${entry}.itemType!==\`reasoning\``;
-};
+const rowsOpen = (entry) => `T3X.e(${entry}${OK_ROWS ? `,${failedFn}` : ""})`;
 
 // Thought styling: T3_THOUGHTS=italic,small,line|strong-line (or plain), default line,small. Always muted grey.
 const THOUGHT_OPTIONS = ["italic", "small", "line", "strong-line", "plain"];
@@ -57,34 +51,54 @@ const TOOL_OPTIONS = ["small", "box", "short"];
 const TILDE = String.raw`.replace(/^\/(Users|home)\/[^/]+/,"~")`;
 const TOOLS = new Set((process.env.T3_TOOLS ?? "").split(",").map((s) => s.trim()).filter(Boolean));
 
+export const TURN_PATCH = {
+  name: "reveal opens a turn regardless of its default; manual toggles still flip it",
+  // Keep the three callers' helpers, but distinguish forcing open from flipping Set membership.
+  re: new RegExp(
+    `(autoExpandedRunId:null\\};)function (${ID})\\((${ID}),(${ID})\\)\\{return \\3\\.expandedRunIds\\.has\\(\\4\\)\\?\\3:\\{[^{}]+\\}\\}` +
+      `function (${ID})\\(${ID},${ID}\\)\\{let ${ID}=new Set\\(${ID}\\.expandedRunIds\\);return [^{}]+\\{expandedRunIds:[^{}]+\\}\\}` +
+      `function (${ID})\\(${ID},${ID}\\)\\{return ${ID}\\.expandedRunIds\\.has\\(${ID}\\)\\?\\5\\(${ID},${ID}\\):\\2\\(${ID},${ID}\\)\\}` +
+      `function (${ID})\\(${ID},${ID},${ID}\\)\\{return [^{}]+\`interrupted\`[^{}]+\\{\\.\\.\\.\\2\\([^{}]+,autoExpandedRunId:[^{}]+\\}:[^{}]+\\}`,
+    "g",
+  ),
+  to: (_, head, reveal, _state, _id, _remove, toggle, interrupt) =>
+    `${head}function ${reveal}(e,t){return T3X.r(e,t)?e:${toggle}(e,t)}` +
+    `function ${toggle}(e,t){let n=new Set(e.expandedRunIds);return n.has(t)?n.delete(t):n.add(t),{expandedRunIds:n,autoExpandedRunId:e.autoExpandedRunId===t?null:e.autoExpandedRunId}}` +
+    `function ${interrupt}(e,t,n){return n.runId===t.runId?t.status!==\`running\`||n.status!==\`interrupted\`||T3X.r(e,n.runId)?e:{...${reveal}(e,n.runId),autoExpandedRunId:n.runId}:e.autoExpandedRunId===t.runId?${toggle}(e,t.runId):e}`,
+  count: 1,
+};
+
 // Each patch must match exactly `count` times, otherwise nothing is written. `skip` patches are left out.
 const PATCHES = [
+  TURN_PATCH,
   {
-    name: "work groups start expanded (Set now tracks collapsed groups)",
-    skip: COLLAPSE.has("groups"),
-    // The same Set also holds the subagent lists (`agents:<run>`); the subagent patch below handles those.
-    re: new RegExp(`(?<!\`agents:\\$\\{${ID}\\}\`,${ID}=)(${ID})\\.expandedWorkGroupIds\\?\\.has\\((${ID})\\)\\?\\?!1`, "g"),
-    to: (_, state, id) => `!${state}.expandedWorkGroupIds?.has(${id})`,
-    count: 4,
-  },
-  {
-    name: "finished turns start expanded (Set now tracks collapsed turns)",
-    skip: COLLAPSE.has("turns"),
-    re: new RegExp(`if\\(!(${ID}\\.expandedRunIds\\?\\.has\\(${ID}\\.runId\\)\\)\\{)`, "g"),
-    to: (_, rest) => `if(${rest}`,
+    name: "timeline defaults come from the page; an old page keeps upstream disclosure defaults",
+    re: new RegExp(`(var (${ID})=)new Map(;function ${ID}\\((${ID})\\)\\{return \\2\\.get\\(\\4\\)\\}function ${ID}\\(${ID},${ID},${ID}\\)\\{if\\(\\2\\.delete\\()`, "g"),
+    to: (_, head, _map, tail) =>
+      `var T3X=globalThis.T3X??{r:(e,t)=>!!e.expandedRunIds?.has(t),g:(e,t)=>!!e.expandedWorkGroupIds?.has(t),e:()=>!1,a:()=>{},s:()=>()=>{},v:()=>0,w:()=>0};${head}T3X.m=new Map${tail}`,
     count: 1,
   },
   {
-    name: "'Worked for …' header shows expanded turns as open, so one click collapses them",
-    skip: COLLAPSE.has("turns"),
-    // Inverts the shared fold state, which also feeds historyEndOrdinal (where the history gap goes).
-    re: new RegExp(`(let ${ID}=)(${ID}\\.expandedRunIds\\?\\.has\\(${ID}\\.runId\\))\\?\\?!1,`, "g"),
-    to: (_, head, has) => `${head}!${has},`,
+    name: "work groups and subagent lists open according to their runtime defaults",
+    // The fifth match is `agents:<run>`; the distinct `collapsed-work:` read has no ??!1 and remains upstream.
+    re: new RegExp(`(${ID})\\.expandedWorkGroupIds\\?\\.has\\((${ID})\\)\\?\\?!1`, "g"),
+    to: (_, state, id) => `T3X.g(${state},${id})`,
+    count: 5,
+  },
+  {
+    name: "finished-turn contents follow the runtime default",
+    re: new RegExp(`if\\(!(${ID})\\.expandedRunIds\\?\\.has\\((${ID}\\.runId)\\)\\)\\{`, "g"),
+    to: (_, state, id) => `if(!T3X.r(${state},${id})){`,
     count: 1,
   },
   {
-    name: "thought and tool rows start expanded (Set now tracks rows flipped from the default)",
-    skip: COLLAPSE.has("thinking") && COLLAPSE.has("rows"),
+    name: "'Worked for …' header and history gap use the same open state as the turn contents",
+    re: new RegExp(`(let ${ID}=)(${ID})\\.expandedRunIds\\?\\.has\\((${ID}\\.runId)\\)\\?\\?!1,`, "g"),
+    to: (_, head, state, id) => `${head}T3X.r(${state},${id}),`,
+    count: 1,
+  },
+  {
+    name: "thought and tool rows start according to their runtime defaults",
     // The lazy initializer reads the row's Set inline or, as of 20261226.6805, in a helper after the row toggle.
     re: new RegExp(
       `(${ID}\\?\\.state\\.expandedEntries\\?\\?${ID}\\.workGroupViewState\\.expandedEntries,${ID};[^;]*?\\(\\)=>)(${ID})\\.has\\((${ID})\\.id\\)|` +
@@ -94,29 +108,71 @@ const PATCHES = [
     to: (_, inline, set, entry, hoisted, helperSet, helperEntry) => {
       set ??= helperSet;
       entry ??= helperEntry;
-      return `${inline ?? hoisted}${set}.has(${entry}.id)!==(${rowsOpen(entry)})`;
+      return `${inline ?? hoisted}${set}.has(${entry}.id)!==${rowsOpen(entry)}`;
     },
     count: 1,
   },
   {
     name: "row toggle records flips from the default, so a manual collapse survives remounts",
-    skip: COLLAPSE.has("thinking") && COLLAPSE.has("rows"),
     // Anchors on the toggle callback call before the flip: onToggleEntry?.() or, since 20261207.5864,
     // ...:a!==void 0&&o.onToggleWorkEntry(a).
     re: new RegExp(
       `(onToggle(?:Entry\\?\\.\\(\\)|WorkEntry\\(${ID}\\)),)(${ID})\\?(${ID})\\.add\\((${ID})\\.id\\):\\3\\.delete\\(\\4\\.id\\)`,
       "g",
     ),
-    to: (m, head, open, _set, entry) => `${head}${open}!==(${rowsOpen(entry)})${m.slice(head.length + open.length)}`,
+    to: (m, head, open, _set, entry) => `${head}${open}!==${rowsOpen(entry)}${m.slice(head.length + open.length)}`,
     count: 1,
   },
   {
-    name: "subagent lists show every agent instead of the first 3 (Set now tracks collapsed lists)",
-    skip: COLLAPSE.has("subagents"),
-    // By 20261214.6214 a run lists its first 3 subagents with an "N more" toggle kept in the work-group
-    // Set under `agents:<run>`; the toggle itself is the shared work-group toggle, so only the read flips.
-    re: new RegExp(`(=\`agents:\\$\\{${ID}\\}\`,${ID}=)(${ID})\\.expandedWorkGroupIds\\?\\.has\\((${ID})\\)\\?\\?!1`, "g"),
-    to: (_, head, state, id) => `${head}!${state}.expandedWorkGroupIds?.has(${id})`,
+    name: "mounted virtual rows reset their local open state on a row or thought shortcut",
+    re: new RegExp(
+      `((${ID})=${ID}\\?\\.state\\.expandedEntries\\?\\?${ID}\\.workGroupViewState\\.expandedEntries,${ID};` +
+        `${ID}\\[\\d+\\]!==\\2\\|\\|${ID}\\[\\d+\\]!==(${ID})\\.id[^;]+;)` +
+        `let\\[(${ID}),(${ID})\\]=\\(0,(${ID})\\.useState\\)\\((${ID})\\),` +
+        `(?=${ID}=${ID}\\(\\),${ID}=\\(0,\\6\\.useRef\\)\\(null\\))`,
+      "g",
+    ),
+    to: (_, head, set, entry, open, update, react, init) =>
+      `${head}let[${open},${update}]=${react}.useState(${init}),_t3=${react}.useSyncExternalStore(T3X.s,T3X.w),` +
+      `[_t3w,_t3set]=${react}.useState(_t3);if(_t3w!==_t3)_t3set(_t3),${update}(${set}.has(${entry}.id)!==${rowsOpen(entry)});let `,
+    count: 1,
+  },
+  {
+    name: "Find reveals each new match without pinning its turn open after a toggle",
+    // The navigation counter also changes when stepping between matches in the same turn.
+    re: new RegExp(
+      `(findNavigationId:(${ID}),turnNavigationRef:[^]{1,3200}?(${ID})=\\2===void 0\\?0:\\2,[^]{1,4200}?\\.get\\(${ID}\\.entryId\\):void 0,)` +
+        `(\\[(${ID}),(${ID})\\]=\\(0,${ID}\\.useState\\)\\(\\);)\\5!==(${ID})&&\\(\\6\\(\\7\\),(\\7&&${ID}\\(${ID}=>${ID}\\(${ID},\\7\\)\\))\\)`,
+      "g",
+    ),
+    to: (_, head, _raw, nav, state, last, remember, run, reveal) =>
+      `${head}_t3match=${run}&&${run}+\`:\`+${nav},${state}${last}!==_t3match&&(${remember}(_t3match),${reveal})`,
+    count: 1,
+  },
+  {
+    name: "timeline rebuilds its rows on a shortcut without remounting",
+    // The compiler cache and the incremental builder both need the version, even for empty Sets.
+    re: new RegExp(
+      `let\\{expandedRunIds:(${ID})\\}=(${ID})\\?${ID}\\((${ID}),\\2\\):\\3,` +
+        `([^]{0,240}?\\(0,(${ID})\\.useState\\)[^]{0,1400}?),(${ID});((${ID})\\[\\d+\\]!==[^?]+?)(\\?\\(\\6=\\{timelineEntries:)` +
+        `([^]{0,1100}?(\\8\\[\\d+\\])=\\6\\):\\6=\\11)`,
+      "g",
+    ),
+    to: (_, runs, _find, runState, rest, react, input, condition, _cache, open, tail, cell) =>
+      `let{expandedRunIds:${runs}}=${runState},${rest},${input},_t3v=${react}.useSyncExternalStore(T3X.s,T3X.v);` +
+      `${cell}?.t3!==_t3v||${condition}${open.replace("timelineEntries:", "t3:_t3v,timelineEntries:")}${tail}`,
+    count: 1,
+  },
+  {
+    name: "shortcut clears active disclosures and anchors the viewport before changing rows",
+    re: new RegExp(
+      `((${ID})=(${ID}),(${ID})=${ID},${ID}=${ID},${ID}=[^;]+;[^]{0,380}?workGroupViewState:(${ID})\\}=${ID};if\\(${ID}\\)\\{[^]{0,1100}?` +
+        `\\.disclosures\\?\\.runs\\?\\?${ID},\\4=[^,]+\\.disclosures\\?\\.workGroups\\?\\?new Set[^]{0,400}?\\(0,(${ID})\\.useRef\\)[^]{0,530}?` +
+        `let (${ID})=${ID}\\(${ID}\\),${ID};)(?=${ID}\\[\\d+\\]===\\7\\?)`,
+      "g",
+    ),
+    to: (_, head, runs, _state, groups, entries, react, anchor) =>
+      `${head}${react}.useLayoutEffect(()=>T3X.a(${runs},${groups},${entries},${anchor}),[${runs},${groups},${entries},${anchor}]);`,
     count: 1,
   },
   {
@@ -247,6 +303,22 @@ const PATCHES = [
     count: 1,
   },
   {
+    name: "drop the expanded-entry height estimate, used only by the removed tool-group cap",
+    re: new RegExp(
+      `(function ${ID}\\(${ID}\\)\\{[^]{0,360}?workGroupViewState:[^]{0,500}?\\.useRef\\)\\(null\\)),` +
+        `\\[${ID},(${ID})\\]=\\(0,${ID}\\.useState\\)\\(0\\),([^]{0,1700}?;let ${ID}=${ID}),${ID};` +
+        `${ID}\\[\\d+\\]===${ID}\\.expandedEntries\\?[^;]+\\(${ID}=(${ID})\\(${ID},${ID},\\2\\),[^;]+;` +
+        `let (${ID})=[^;]+;[^;]+\\.useLayoutEffect\\)\\(\\5,${ID}\\);` +
+        `([^]{0,1600}?)\\|\\|${ID}\\[\\d+\\]!==\\5(\\|\\|[^]{0,650}?),onItemSizeChanged:\\5,` +
+        `([^]{0,650}?),${ID}\\[\\d+\\]=\\5(,[^]{0,500}?)function \\4\\(${ID},${ID},${ID}\\)\\{` +
+        `return\\(\\)=>\\{let ${ID}=${ID}\\.current\\?\\.getState\\(\\),${ID}=0;for\\(let ${ID} of ${ID}\\.expandedEntries\\)[^{}]+\\.sizes\\.get\\([^{}]+\\}\\}`,
+      "g",
+    ),
+    to: (_, head, _setHeight, before, _estimate, _callback, condition, props, fields, tail) =>
+      `${head},${before};${condition}${props},${fields}${tail}`,
+    count: 1,
+  },
+  {
     name: "reasoning panel has no max-height cap, never scrolls itself, and has a rule down its left edge (T3_THOUGHTS line)",
     re: /ms-7 flex max-h-96 flex-col gap-3 overflow-auto px-0\.5 /g,
     to: () => (thoughtLine ? `ms-3 flex flex-col gap-3 border-s-2 ${thoughtLine} ps-3 ` : "ms-7 flex flex-col gap-3 px-0.5 "),
@@ -348,27 +420,36 @@ function readHeader(fd) {
   return { header, jsonLen, dataStart: 8 + headerPickleSize };
 }
 
-function readArchive(file, includeQuestions = false) {
+function readArchive(file, includeQuestions = false, includeStartPage = false) {
   const fd = fs.openSync(file, "r");
   try {
     const { header, jsonLen, dataStart } = readHeader(fd);
 
     let dir = header;
-    for (const part of ASSETS_DIR.split("/")) {
+    for (const part of CLIENT_DIR.split("/")) {
       dir = dir.files?.[part];
-      if (!dir) throw new Error(`${ASSETS_DIR} not found in app.asar`);
+      if (!dir) throw new Error(`${CLIENT_DIR} not found in app.asar`);
     }
+    const readAsset = (node, name) => {
+      if (!node || node.unpacked || node.size === undefined || node.offset === undefined) return;
+      const content = Buffer.alloc(node.size);
+      if (fs.readSync(fd, content, 0, node.size, dataStart + Number(node.offset)) !== node.size) {
+        throw new Error(`Incomplete ${name} in app.asar`);
+      }
+      return { node, name, text: content.toString("utf8") };
+    };
+    const startPage = includeStartPage ? readAsset(dir.files["index.html"], "index.html") : undefined;
+    if (includeStartPage && !startPage) throw new Error('Patch "packed start page" matched 0x, expected 1x');
+    dir = dir.files.assets;
+    if (!dir) throw new Error(`${CLIENT_DIR}/assets not found in app.asar`);
     const names = Object.keys(dir.files).filter((n) => n.endsWith(".js"));
     names.sort((a, b) => Number(b.startsWith("_chat-")) - Number(a.startsWith("_chat-")));
     let timeline;
     let questions;
     for (const name of names) {
-      const node = dir.files[name];
-      if (node.unpacked || node.size === undefined) continue;
-      const content = Buffer.alloc(node.size);
-      fs.readSync(fd, content, 0, node.size, dataStart + Number(node.offset));
-      const text = content.toString("utf8");
-      const asset = { node, name, text };
+      const asset = readAsset(dir.files[name], name);
+      if (!asset) continue;
+      const { text } = asset;
       if (!timeline && (text.includes("expandedWorkGroupIds") || text.includes(MARKER))) timeline = asset;
       if (includeQuestions && text.includes(`"${QUESTION_TOGGLE}":`)) {
         if (questions) throw new Error('Patch "question card bundle" matched more than 1x, expected 1x');
@@ -378,7 +459,7 @@ function readArchive(file, includeQuestions = false) {
     }
     if (!timeline) throw new Error("Timeline bundle not found in app.asar");
     if (includeQuestions && !questions) throw new Error('Patch "question card bundle" matched 0x, expected 1x');
-    return { header, jsonLen, dataStart, ...timeline, questions };
+    return { header, jsonLen, dataStart, ...timeline, startPage, questions };
   } finally {
     fs.closeSync(fd);
   }
@@ -388,7 +469,7 @@ function patchText(text) {
   let out = text;
   // Every mismatch is collected, so one dry-run lists all the patches a new T3 build breaks.
   const misses = [];
-  if (COLLAPSE.has("ok-rows") && !COLLAPSE.has("rows")) {
+  if (OK_ROWS) {
     const found = [...text.matchAll(FAILED_FN_RE)];
     if (found.length === 1) failedFn = found[0][1];
     else misses.push(`T3's failed-tool check (for ok-rows) matched ${found.length}x, expected 1x`);
@@ -408,10 +489,10 @@ function patchText(text) {
   return padBundle(text, out);
 }
 
-function padBundle(text, out, marker = MARKER) {
+function padBundle(text, out, marker = MARKER, name = "bundle") {
   const original = Buffer.byteLength(text);
   const patched = Buffer.byteLength(out) + Buffer.byteLength(marker);
-  if (patched > original) throw new Error(`Patched bundle grew by ${patched - original} bytes`);
+  if (patched > original) throw new Error(`Patched ${name} grew by ${patched - original} bytes`);
   return out + marker + " ".repeat(original - patched);
 }
 
@@ -442,14 +523,124 @@ function patchQuestions(text) {
   return padBundle(text, out, "");
 }
 
+function timelineShortcuts(collapsed) {
+  const okRows = collapsed.includes("ok-rows") && !collapsed.includes("rows");
+  const defaults = {
+    turns: !collapsed.includes("turns"),
+    groups: !collapsed.includes("groups"),
+    thinking: !collapsed.includes("thinking"),
+    rows: !okRows && !collapsed.includes("rows"),
+    subagents: !collapsed.includes("subagents"),
+  };
+  const keys = { KeyU: "turns", KeyG: "groups", KeyR: "thinking", KeyX: "rows", KeyS: "subagents", KeyO: "all" };
+  const mac = /^Mac/.test(navigator.platform);
+  const listeners = new Set();
+  const active = new Set();
+  let version = 0, entryVersion = 0;
+  const api = window.T3X = {
+    r: (state, id) => !!state.expandedRunIds?.has(id) !== defaults.turns,
+    g: (state, id) => !!state.expandedWorkGroupIds?.has(id) !== defaults[id.startsWith("agents:") ? "subagents" : "groups"],
+    e: (entry, failed) => entry.itemType === "reasoning" ? defaults.thinking : defaults.rows || okRows && failed?.(entry) === true,
+    a(runs, workGroups, workGroupState, anchor) {
+      const disclosures = { runs, workGroups, workGroupState, anchor };
+      active.add(disclosures);
+      return () => active.delete(disclosures);
+    },
+    s(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    v: () => version,
+    w: () => entryVersion,
+  };
+  const inTerminal = (element) => {
+    if (!element?.isConnected) return false;
+    const owner = element.closest?.("[data-terminal-owner]")?.dataset.terminalOwner;
+    return owner === "drawer" || owner === "right-panel";
+  };
+  const kindFor = (event) => {
+    if (event.repeat || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+        event.shiftKey || !event.altKey || event.metaKey !== mac || event.ctrlKey === mac ||
+        event.getModifierState("AltGraph")) return;
+    if (Object.hasOwn(keys, event.code)) return keys[event.code];
+  };
+  const handle = (event) => {
+    const kind = kindFor(event);
+    if (!kind || inTerminal(event.target) || inTerminal(document.activeElement)) return;
+    event.preventDefault();
+
+    const all = kind === "all";
+    const resetEntries = all || kind === "thinking" || kind === "rows";
+    if (all) {
+      const open = !Object.values(defaults).some(Boolean);
+      for (const key of Object.keys(defaults)) defaults[key] = open;
+    } else {
+      defaults[kind] = !defaults[kind];
+    }
+
+    const clear = ({ runs, workGroups, workGroupState } = {}) => {
+      if (runs && (all || kind === "turns")) {
+        runs.expandedRunIds.clear();
+        runs.autoExpandedRunId = null;
+      }
+      if (workGroups && (all || kind === "groups" || kind === "subagents")) {
+        for (const id of workGroups) {
+          if (all ? id.startsWith("work-group:") || id.startsWith("agents:")
+            : id.startsWith(kind === "groups" ? "work-group:" : "agents:")) workGroups.delete(id);
+        }
+      }
+      if (resetEntries) workGroupState?.expandedEntries.clear();
+    };
+    for (const item of active) item.anchor();
+    // The saved scroll positions can share these Sets with the mounted timelines.
+    // Clear in place, then invalidate the row caches; no old Sets need to be kept alive.
+    for (const position of api.m?.values() ?? []) clear(position.disclosures);
+    for (const item of active) clear(item);
+    version++;
+    if (resetEntries) entryVersion++;
+    for (const listener of listeners) listener();
+  };
+  window.addEventListener("keydown", (event) => {
+    // Move our bubble listener behind T3's window listeners, even when T3 registered after boot.
+    if (kindFor(event)) {
+      window.removeEventListener("keydown", handle);
+      window.addEventListener("keydown", handle);
+    }
+  }, true);
+}
+
+export function patchStartPage(text, collapsed = [...COLLAPSE]) {
+  const rule = /(<script>)(\s*\(\(\) => \{\s*const LIGHT_BACKGROUND = [^]*?)(<\/script>)/g;
+  const hits = [...text.matchAll(rule)];
+  if (hits.length !== 1) throw new Error(`Patch "start page boot script" matched ${hits.length}x, expected 1x`);
+  const [original, open, boot, close] = hits[0];
+  // Keep statement newlines. Only the known single-line template is allowed; a continuation
+  // or block comment could make an apparently empty or commented line part of a literal.
+  if (/[`\u2028\u2029]|\/\*|\*\/|\\[\r\n]|\r(?!\n)/.test(boot.replaceAll("`--boot-${name}`", ""))) {
+    throw new Error('Patch "safe start page boot script" matched 0x, expected 1x (template, continuation or block comment)');
+  }
+  const trimScript = (code) => code.split("\n").map((line) => line.trim()).filter((line) => line && !line.startsWith("//")).join("\n");
+  const script = `${trimScript(boot)}\n;(${trimScript(timelineShortcuts.toString())})(${JSON.stringify(collapsed)});`;
+  for (const [kind, code] of [["original", boot], ["patched", script]]) {
+    try {
+      new Script(code);
+    } catch (error) {
+      throw new Error(`The ${kind} start page script is not valid JavaScript: ${error.message}`, { cause: error });
+    }
+  }
+  return { patched: text.replace(original, () => padBundle(original, `${open}\n${script}\n${close}`, "", "start page")), script };
+}
+
 function patchArchive(archive) {
   const { questions } = archive;
   if (questions?.name === archive.name) {
     throw new Error('Patch "question card bundle" matched 0x as a separate asset, expected 1x');
   }
-  const assets = [{ ...archive, patched: patchText(archive.text) }];
-  if (questions) assets.push({ ...questions, patched: patchQuestions(questions.text) });
-  return assets;
+  return {
+    timeline: { ...archive, patched: patchText(archive.text) },
+    startPage: { ...archive.startPage, ...patchStartPage(archive.startPage.text) },
+    ...(questions && { questions: { ...questions, patched: patchQuestions(questions.text) } }),
+  };
 }
 
 function integrityFor(buf, blockSize) {
@@ -514,7 +705,7 @@ function apply({ quiet }) {
   }
   let assets;
   try {
-    if (QUESTIONS.size) archive = readArchive(ASAR, true);
+    archive = readArchive(ASAR, QUESTIONS.size > 0, true);
     assets = patchArchive(archive);
   } catch (error) {
     if (!quiet || process.env.T3_PULLED) throw error;
@@ -541,7 +732,7 @@ function apply({ quiet }) {
   for (const f of fs.readdirSync(BACKUP_DIR)) fs.rmSync(path.join(BACKUP_DIR, f));
   fs.copyFileSync(ASAR, path.join(BACKUP_DIR, `app.asar.${version}`), fs.constants.COPYFILE_FICLONE);
 
-  for (const { node, patched } of assets) {
+  for (const { node, patched } of Object.values(assets)) {
     if (node.integrity) Object.assign(node.integrity, integrityFor(Buffer.from(patched), node.integrity.blockSize));
   }
   const json = Buffer.from(JSON.stringify(archive.header), "utf8");
@@ -552,7 +743,7 @@ function apply({ quiet }) {
   const fd = fs.openSync(tmp, "r+");
   try {
     fs.writeSync(fd, json, 0, json.length, 16);
-    for (const { node, patched } of assets) {
+    for (const { node, patched } of Object.values(assets)) {
       const bytes = Buffer.from(patched);
       fs.writeSync(fd, bytes, 0, bytes.length, archive.dataStart + Number(node.offset));
     }
@@ -560,14 +751,15 @@ function apply({ quiet }) {
   } finally {
     fs.closeSync(fd);
   }
-  const check = readArchive(tmp, QUESTIONS.size > 0);
-  if (check.text !== assets[0].patched || check.questions?.text !== assets[1]?.patched) {
+  const check = readArchive(tmp, QUESTIONS.size > 0, true);
+  if (check.text !== assets.timeline.patched || check.startPage.text !== assets.startPage.patched ||
+      check.questions?.text !== assets.questions?.patched) {
     fs.rmSync(tmp);
     throw new Error("Verification of patched archive failed");
   }
   fs.renameSync(tmp, ASAR);
   fs.rmSync(LAST_ERROR, { force: true });
-  log(`Patched ${version} (${assets.map(({ name }) => name).join(", ")}). Restart T3 Code to apply.`);
+  log(`Patched ${version} (${Object.values(assets).map(({ name }) => name).join(", ")}). Restart T3 Code to apply.`);
   if (quiet) restartAfterPatch(version);
 }
 
@@ -832,13 +1024,15 @@ const quiet = flags.includes("--quiet");
 const commands = {
   apply: () => apply({ quiet }),
   "dry-run": () => {
-    const archive = readArchive(ASAR);
+    const archive = readArchive(ASAR, QUESTIONS.size > 0, true);
     if (archive.text.includes(MARKER)) return log("Already patched; run restore first to dry-run against the original.");
-    const assets = patchArchive(QUESTIONS.size ? readArchive(ASAR, true) : archive);
-    // T3_DRY_RUN_OUT=<file.mjs> writes the patched bundle there, for `node --check`.
-    if (process.env.T3_DRY_RUN_OUT) {
-      fs.writeFileSync(process.env.T3_DRY_RUN_OUT, assets[0].patched);
-      if (assets[1]) fs.writeFileSync(`${process.env.T3_DRY_RUN_OUT}.questions.mjs`, assets[1].patched);
+    const assets = patchArchive(archive);
+    // Write only JavaScript excerpts, so the checker can use `node --check` on each one.
+    const out = process.env.T3_DRY_RUN_OUT;
+    if (out) {
+      fs.writeFileSync(out, assets.timeline.patched);
+      fs.writeFileSync(`${out}.start.js`, assets.startPage.script);
+      if (assets.questions) fs.writeFileSync(`${out}.questions.mjs`, assets.questions.patched);
     }
     log("All patches match.");
   },
@@ -847,36 +1041,41 @@ const commands = {
   "install-agent": installAgent,
   "uninstall-agent": uninstallAgent,
 };
-if (!commands[cmd]) {
-  console.log(`Usage: ${path.basename(process.argv[1])} <${Object.keys(commands).join("|")}>`);
-  process.exit(1);
-}
-try {
-  if (cmd === "apply" && quiet) {
-    try {
-      checkNightlyChecker();
-    } catch {}
+function main() {
+  if (!Object.hasOwn(commands, cmd)) {
+    console.log(`Usage: ${path.basename(process.argv[1])} <${Object.keys(commands).join("|")}>`);
+    process.exit(1);
   }
-  commands[cmd]();
-} catch (error) {
-  if (["EPERM", "EACCES", "EBUSY"].includes(error.code)) {
-    error.message += IS_MAC
-      ? `\nmacOS blocked writing to the app. Add ${process.execPath} under System Settings → Privacy & Security → App Management, then retry.`
-      : IS_WIN
-        ? "\nQuit T3 Code completely (including the tray icon), then retry. If it is installed under Program Files, run from an elevated terminal."
-        : "\nThe app directory is not writable. Re-run with sudo (e.g. sudo -E node ...) for system installs such as /opt.";
-  }
-  log(`ERROR: ${error.message}`);
-  if (quiet && IS_MAC && !alreadyNotified(error.message)) {
-    let called = false;
-    if (error.message.includes("T3 changed and this copy doesn't handle it")) {
-      let tag = "unknown";
+  try {
+    ASAR = findAsar();
+    if (cmd === "apply" && quiet) {
       try {
-        tag = `v${appVersion()}`;
+        checkNightlyChecker();
       } catch {}
-      called = callFixWebhook("failed", tag, error.message);
     }
-    notify(`Patch failed${called ? " (fix session requested)" : ""}: ${error.message}`);
+    commands[cmd]();
+  } catch (error) {
+    if (["EPERM", "EACCES", "EBUSY"].includes(error.code)) {
+      error.message += IS_MAC
+        ? `\nmacOS blocked writing to the app. Add ${process.execPath} under System Settings → Privacy & Security → App Management, then retry.`
+        : IS_WIN
+          ? "\nQuit T3 Code completely (including the tray icon), then retry. If it is installed under Program Files, run from an elevated terminal."
+          : "\nThe app directory is not writable. Re-run with sudo (e.g. sudo -E node ...) for system installs such as /opt.";
+    }
+    log(`ERROR: ${error.message}`);
+    if (quiet && IS_MAC && !alreadyNotified(error.message)) {
+      let called = false;
+      if (error.message.includes("T3 changed and this copy doesn't handle it")) {
+        let tag = "unknown";
+        try {
+          tag = `v${appVersion()}`;
+        } catch {}
+        called = callFixWebhook("failed", tag, error.message);
+      }
+      notify(`Patch failed${called ? " (fix session requested)" : ""}: ${error.message}`);
+    }
+    process.exit(1);
   }
-  process.exit(1);
 }
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
