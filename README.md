@@ -174,7 +174,7 @@ and the archive's integrity hashes are updated.
   `restore` (or reinstalling T3 Code) undoes it.
 - To update an already patched copy on the same T3 version, restore before applying. If a restart
   still shows the old timeline, use **View → Force Reload**.
-- Last verified against `0.1.19-nightly.20261227.6898`. Only nightly builds have been checked.
+- Last verified against `0.1.19-nightly.20261229.6965`. Only nightly builds have been checked.
 
 ## Getting fixes
 

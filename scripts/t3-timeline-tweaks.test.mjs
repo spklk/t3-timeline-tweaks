@@ -6,7 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
-import { patchStartPage, TURN_PATCH } from "../t3-timeline-tweaks.mjs";
+import { patchStartPage, TURN_PATCH, TURN_TOGGLE_PATCH } from "../t3-timeline-tweaks.mjs";
 
 const boot = `<script>
   (() => {
@@ -154,15 +154,22 @@ test("boot patch rejects inline scripts it cannot strip safely", () => {
   assert.throws(() => patchStartPage(boot + boot), /matched 2x, expected 1x/);
 });
 
-const turns = "var initial={expandedRunIds:new Set,autoExpandedRunId:null};" +
+const turnHelpers = "var initial={expandedRunIds:new Set,autoExpandedRunId:null};" +
   "function reveal(e,t){return e.expandedRunIds.has(t)?e:{...e,expandedRunIds:new Set(e.expandedRunIds).add(t)}}" +
-  "function remove(e,t){let n=new Set(e.expandedRunIds);return n.delete(t),{expandedRunIds:n,autoExpandedRunId:e.autoExpandedRunId===t?null:e.autoExpandedRunId}}" +
-  "function toggle(e,t){return e.expandedRunIds.has(t)?remove(e,t):reveal(e,t)}" +
+  "function remove(e,t){let n=new Set(e.expandedRunIds);return n.delete(t),{expandedRunIds:n,autoExpandedRunId:e.autoExpandedRunId===t?null:e.autoExpandedRunId}}";
+const turnToggle = "{return e.expandedRunIds.has(t)?remove(e,t):reveal(e,t)}";
+const turnInterrupt =
   "function interrupt(e,t,n){return n.runId===t.runId?t.status!==`running`||n.status!==`interrupted`||e.expandedRunIds.has(n.runId)?e:{...reveal(e,n.runId),autoExpandedRunId:n.runId}:e.autoExpandedRunId===t.runId?remove(e,t.runId):e}";
 
-test("patched Find/citation reveal, manual click and temporary interruption work for both turn defaults", () => {
-  assert.equal(turns.match(TURN_PATCH.re)?.length, TURN_PATCH.count);
-  const source = turns.replace(TURN_PATCH.re, TURN_PATCH.to);
+for (const [shape, turns] of [
+  ["standalone", `${turnHelpers}function toggle(e,t)${turnToggle}${turnInterrupt}`],
+  ["inlined", `${turnHelpers}${turnInterrupt}const toggle=(e,t)=>function(e,t)${turnToggle}(e,t);`],
+]) test(`patched Find/citation reveal, ${shape} manual click and temporary interruption work for both defaults`, () => {
+  let source = turns;
+  for (const { re, to, count } of [TURN_PATCH, TURN_TOGGLE_PATCH]) {
+    assert.equal(source.match(re)?.length, count);
+    source = source.replace(re, to);
+  }
   for (const openByDefault of [true, false]) {
     const { api } = start(openByDefault ? [] : ["turns"]);
     const { initial, reveal, toggle, interrupt } = runInNewContext(`${source};({initial,reveal,toggle,interrupt})`, { T3X: api });

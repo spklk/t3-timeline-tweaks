@@ -24,6 +24,8 @@ const LAST_CHECKER = path.join(os.homedir(), "Library/Logs/t3-timeline-tweaks.la
 const LAST_UPCOMING = path.join(os.homedir(), "Library/Logs/t3-timeline-tweaks.last-upcoming");
 const MARKER = "/*t3xt*/";
 const ID = "[\\w$]+";
+// The bundle calls React hooks directly as of 20261229.6965.
+const reactHook = (hook, react = ID) => `(?:\\(0,${react}\\.${hook}\\)|${react}\\.${hook})`;
 const QUESTION_TOGGLE = "data-pending-user-input-toggle";
 const QUESTION_OPTIONS = ["heading-size", "heading-color", "detail-size", "detail-color"];
 const QUESTIONS = new Set((process.env.T3_QUESTIONS ?? "").split(",").map((s) => s.trim()).filter(Boolean));
@@ -52,25 +54,38 @@ const TILDE = String.raw`.replace(/^\/(Users|home)\/[^/]+/,"~")`;
 const TOOLS = new Set((process.env.T3_TOOLS ?? "").split(",").map((s) => s.trim()).filter(Boolean));
 
 export const TURN_PATCH = {
-  name: "reveal opens a turn regardless of its default; manual toggles still flip it",
-  // Keep the three callers' helpers, but distinguish forcing open from flipping Set membership.
+  name: "reveal opens a turn regardless of its default, including temporary interruption reveals",
+  // Reuse the old remove helper to flip Set membership; the next patch redirects manual toggles to it.
   re: new RegExp(
     `(autoExpandedRunId:null\\};)function (${ID})\\((${ID}),(${ID})\\)\\{return \\3\\.expandedRunIds\\.has\\(\\4\\)\\?\\3:\\{[^{}]+\\}\\}` +
-      `function (${ID})\\(${ID},${ID}\\)\\{let ${ID}=new Set\\(${ID}\\.expandedRunIds\\);return [^{}]+\\{expandedRunIds:[^{}]+\\}\\}` +
-      `function (${ID})\\(${ID},${ID}\\)\\{return ${ID}\\.expandedRunIds\\.has\\(${ID}\\)\\?\\5\\(${ID},${ID}\\):\\2\\(${ID},${ID}\\)\\}` +
+      `function (${ID})\\(${ID},${ID}\\)\\{let ${ID}=new Set\\(${ID}\\.expandedRunIds\\);return ${ID}\\.delete\\(${ID}\\),\\{expandedRunIds:[^{}]+\\}\\}` +
+      `(function ${ID}\\(${ID},${ID}\\)\\{return ${ID}\\.expandedRunIds\\.has\\(${ID}\\)\\?\\5\\(${ID},${ID}\\):\\2\\(${ID},${ID}\\)\\})?` +
       `function (${ID})\\(${ID},${ID},${ID}\\)\\{return [^{}]+\`interrupted\`[^{}]+\\{\\.\\.\\.\\2\\([^{}]+,autoExpandedRunId:[^{}]+\\}:[^{}]+\\}`,
     "g",
   ),
-  to: (_, head, reveal, _state, _id, _remove, toggle, interrupt) =>
+  to: (_, head, reveal, _state, _id, toggle, standalone, interrupt) =>
     `${head}function ${reveal}(e,t){return T3X.r(e,t)?e:${toggle}(e,t)}` +
     `function ${toggle}(e,t){let n=new Set(e.expandedRunIds);return n.has(t)?n.delete(t):n.add(t),{expandedRunIds:n,autoExpandedRunId:e.autoExpandedRunId===t?null:e.autoExpandedRunId}}` +
+    (standalone ?? "") +
     `function ${interrupt}(e,t,n){return n.runId===t.runId?t.status!==\`running\`||n.status!==\`interrupted\`||T3X.r(e,n.runId)?e:{...${reveal}(e,n.runId),autoExpandedRunId:n.runId}:e.autoExpandedRunId===t.runId?${toggle}(e,t.runId):e}`,
+  count: 1,
+};
+
+export const TURN_TOGGLE_PATCH = {
+  name: "manual turn clicks flip the current open state",
+  // The compiler now inlines the previously named toggle into its click callback.
+  re: new RegExp(
+    `(function(?: ${ID})?\\((${ID}),(${ID})\\)\\{return )\\2\\.expandedRunIds\\.has\\(\\3\\)\\?(${ID})\\(\\2,\\3\\):${ID}\\(\\2,\\3\\)\\}`,
+    "g",
+  ),
+  to: (_, head, state, run, toggle) => `${head}${toggle}(${state},${run})}`,
   count: 1,
 };
 
 // Each patch must match exactly `count` times, otherwise nothing is written. `skip` patches are left out.
 const PATCHES = [
   TURN_PATCH,
+  TURN_TOGGLE_PATCH,
   {
     name: "timeline defaults come from the page; an old page keeps upstream disclosure defaults",
     re: new RegExp(`(var (${ID})=)new Map(;function ${ID}\\((${ID})\\)\\{return \\2\\.get\\(\\4\\)\\}function ${ID}\\(${ID},${ID},${ID}\\)\\{if\\(\\2\\.delete\\()`, "g"),
@@ -128,8 +143,8 @@ const PATCHES = [
     re: new RegExp(
       `((${ID})=${ID}\\?\\.state\\.expandedEntries\\?\\?${ID}\\.workGroupViewState\\.expandedEntries,${ID};` +
         `${ID}\\[\\d+\\]!==\\2\\|\\|${ID}\\[\\d+\\]!==(${ID})\\.id[^;]+;)` +
-        `let\\[(${ID}),(${ID})\\]=\\(0,(${ID})\\.useState\\)\\((${ID})\\),` +
-        `(?=${ID}=${ID}\\(\\),${ID}=\\(0,\\6\\.useRef\\)\\(null\\))`,
+        `let\\[(${ID}),(${ID})\\]=(?=(?:\\(0,)?(${ID})\\.)${reactHook("useState", "\\6")}\\((${ID})\\),` +
+        `(?=${ID}=${ID}\\(\\),${ID}=${reactHook("useRef", "\\6")}\\(null\\))`,
       "g",
     ),
     to: (_, head, set, entry, open, update, react, init) =>
@@ -141,11 +156,13 @@ const PATCHES = [
     name: "Find reveals each new match without pinning its turn open after a toggle",
     // The navigation counter also changes when stepping between matches in the same turn.
     re: new RegExp(
-      `(findNavigationId:(${ID}),turnNavigationRef:[^]{1,3200}?(${ID})=\\2===void 0\\?0:\\2,[^]{1,4200}?\\.get\\(${ID}\\.entryId\\):void 0,)` +
-        `(\\[(${ID}),(${ID})\\]=\\(0,${ID}\\.useState\\)\\(\\);)\\5!==(${ID})&&\\(\\6\\(\\7\\),(\\7&&${ID}\\(${ID}=>${ID}\\(${ID},\\7\\)\\))\\)`,
+      `(activeFindMatch:(${ID}),findNavigationId:(${ID}),turnNavigationRef:[^]{1,3200}?` +
+        `(${ID})=\\2===void 0\\?null:\\2,(${ID})=\\3===void 0\\?0:\\3,` +
+        `[^]{1,4800}?(${ID})=${ID}&&\\4\\?${ID}\\?\\.get\\(\\4\\.entryId\\):void 0,)` +
+        `(\\[(${ID}),(${ID})\\]=${reactHook("useState")}\\(\\);)\\8!==\\6&&\\(\\9\\(\\6\\),(\\6&&${ID}\\((${ID})=>${ID}\\(\\11,\\6\\)\\))\\)`,
       "g",
     ),
-    to: (_, head, _raw, nav, state, last, remember, run, reveal) =>
+    to: (_, head, _matchProp, _navProp, _match, nav, run, state, last, remember, reveal) =>
       `${head}_t3match=${run}&&${run}+\`:\`+${nav},${state}${last}!==_t3match&&(${remember}(_t3match),${reveal})`,
     count: 1,
   },
@@ -154,7 +171,8 @@ const PATCHES = [
     // The compiler cache and the incremental builder both need the version, even for empty Sets.
     re: new RegExp(
       `let\\{expandedRunIds:(${ID})\\}=(${ID})\\?${ID}\\((${ID}),\\2\\):\\3,` +
-        `([^]{0,240}?\\(0,(${ID})\\.useState\\)[^]{0,1400}?),(${ID});((${ID})\\[\\d+\\]!==[^?]+?)(\\?\\(\\6=\\{timelineEntries:)` +
+        `([^]{0,240}?\\[${ID},${ID}\\]=(?=(?:\\(0,)?(${ID})\\.)${reactHook("useState", "\\5")}\\(\\)[^]{0,1400}?),` +
+        `(${ID});((${ID})\\[\\d+\\]!==[^?]+?)(\\?\\(\\6=\\{timelineEntries:)` +
         `([^]{0,1100}?(\\8\\[\\d+\\])=\\6\\):\\6=\\11)`,
       "g",
     ),
@@ -166,12 +184,14 @@ const PATCHES = [
   {
     name: "shortcut clears active disclosures and anchors the viewport before changing rows",
     re: new RegExp(
-      `((${ID})=(${ID}),(${ID})=${ID},${ID}=${ID},${ID}=[^;]+;[^]{0,380}?workGroupViewState:(${ID})\\}=${ID};if\\(${ID}\\)\\{[^]{0,1100}?` +
-        `\\.disclosures\\?\\.runs\\?\\?${ID},\\4=[^,]+\\.disclosures\\?\\.workGroups\\?\\?new Set[^]{0,400}?\\(0,(${ID})\\.useRef\\)[^]{0,530}?` +
-        `let (${ID})=${ID}\\(${ID}\\),${ID};)(?=${ID}\\[\\d+\\]===\\7\\?)`,
+      `((${ID})=(${ID}),(${ID})=${ID},${ID}=${ID},${ID}=[^;]+;[^]{0,380}?` +
+        `rememberedPosition:(${ID}),workGroupViewState:(${ID})\\}=${ID}(?:,${ID})?;if\\(${ID}\\)\\{[^]{0,1100}?` +
+        `\\5\\?\\.disclosures\\?\\.runs\\?\\?${ID},\\4=\\5\\?\\.disclosures\\?\\.workGroups\\?\\?new Set[^]{0,400}?` +
+        `(?=(?:\\(0,)?(${ID})\\.)${reactHook("useRef", "\\7")}\\(${ID}\\)[^]{0,530}?` +
+        `let (${ID})=${ID}\\(${ID}\\),${ID};)(?=${ID}\\[\\d+\\]===\\8\\?)`,
       "g",
     ),
-    to: (_, head, runs, _state, groups, entries, react, anchor) =>
+    to: (_, head, runs, _state, groups, _position, entries, react, anchor) =>
       `${head}${react}.useLayoutEffect(()=>T3X.a(${runs},${groups},${entries},${anchor}),[${runs},${groups},${entries},${anchor}]);`,
     count: 1,
   },
@@ -220,7 +240,7 @@ const PATCHES = [
   {
     name: "'Working for …' row always shimmers (upstream only does it while compacting/preparing)",
     re: new RegExp(
-      `(\\{isCompacting:${ID},isPreparingWorktree:${ID},backgroundWorktreeSetup:${ID}\\}=\\(0,${ID}\\.use\\)\\(${ID}\\),(?:${ID}=[^,]*,)?(${ID}))=${ID}\\|\\|${ID},`,
+      `(\\{isCompacting:${ID},isPreparingWorktree:${ID},backgroundWorktreeSetup:${ID}\\}=${reactHook("use")}\\(${ID}\\),(?:${ID}=[^,]*,)?(${ID}))=${ID}\\|\\|${ID},`,
       "g",
     ),
     to: (_, head) => `${head}=!0,`,
@@ -283,11 +303,11 @@ const PATCHES = [
   },
   {
     name: "approval prompt shows the whole command instead of scrolling it past 10rem; no longer a scroll tab stop (frees space too)",
-    // The cap and tab stop sit on the shared <code> of every detail part; without the cap the
+    // The cap, tab stop and scroll shortcut sit on the shared <code>; without the cap the
     // "Scroll to read all of it" hints stay hidden, since they test scrollHeight > clientHeight.
     re: new RegExp(
       "block max-h-40 min-w-0 overflow-auto (whitespace-pre-wrap font-mono text-xs leading-5 text-foreground select-text! wrap-anywhere) \\[scrollbar-width:thin\\] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring\\/70`" +
-        `([\\s\\S]{0,400}?"data-approval-detail":${ID}),tabIndex:0`,
+        `([\\s\\S]{0,400}?"data-approval-detail":${ID})(?:,"aria-keyshortcuts":\`Space Shift\\+Space\`)?,tabIndex:0`,
       "g",
     ),
     to: (_, classes, between) => `block min-w-0 ${classes}\`${between}`,
@@ -304,18 +324,19 @@ const PATCHES = [
   },
   {
     name: "drop the expanded-entry height estimate, used only by the removed tool-group cap",
+    // Keep any later cache locals the compiler declared alongside the estimate's effect dependencies.
     re: new RegExp(
-      `(function ${ID}\\(${ID}\\)\\{[^]{0,360}?workGroupViewState:[^]{0,500}?\\.useRef\\)\\(null\\)),` +
-        `\\[${ID},(${ID})\\]=\\(0,${ID}\\.useState\\)\\(0\\),([^]{0,1700}?;let ${ID}=${ID}),${ID};` +
-        `${ID}\\[\\d+\\]===${ID}\\.expandedEntries\\?[^;]+\\(${ID}=(${ID})\\(${ID},${ID},\\2\\),[^;]+;` +
-        `let (${ID})=[^;]+;[^;]+\\.useLayoutEffect\\)\\(\\5,${ID}\\);` +
-        `([^]{0,1600}?)\\|\\|${ID}\\[\\d+\\]!==\\5(\\|\\|[^]{0,650}?),onItemSizeChanged:\\5,` +
-        `([^]{0,650}?),${ID}\\[\\d+\\]=\\5(,[^]{0,500}?)function \\4\\(${ID},${ID},${ID}\\)\\{` +
+      `(function ${ID}\\(${ID}\\)\\{[^]{0,360}?workGroupViewState:[^]{0,500}?${reactHook("useRef")}\\(null\\)),` +
+        `\\[${ID},(${ID})\\]=${reactHook("useState")}\\(0\\),([^]{0,1700}?;let ${ID}=${ID}),(${ID});` +
+        `${ID}\\[\\d+\\]===${ID}\\.expandedEntries\\?\\4=${ID}\\[\\d+\\]:\\(\\4=(${ID})\\(${ID},${ID},\\2\\),[^;]+;` +
+        `let (${ID})=\\4,(${ID})((?:,${ID}){0,2});[^;]+${reactHook("useLayoutEffect")}\\(\\6,\\7\\)[;,]` +
+        `([^]{0,1600}?)\\|\\|${ID}\\[\\d+\\]!==\\6(\\|\\|[^]{0,650}?),onItemSizeChanged:\\6,` +
+        `([^]{0,650}?),${ID}\\[\\d+\\]=\\6(,[^]{0,500}?)function \\5\\(${ID},${ID},${ID}\\)\\{` +
         `return\\(\\)=>\\{let ${ID}=${ID}\\.current\\?\\.getState\\(\\),${ID}=0;for\\(let ${ID} of ${ID}\\.expandedEntries\\)[^{}]+\\.sizes\\.get\\([^{}]+\\}\\}`,
       "g",
     ),
-    to: (_, head, _setHeight, before, _estimate, _callback, condition, props, fields, tail) =>
-      `${head},${before};${condition}${props},${fields}${tail}`,
+    to: (_, head, _setHeight, before, _estimate, _measureFn, _measure, _deps, extra, condition, props, fields, tail) =>
+      `${head},${before}${extra};${condition}${props},${fields}${tail}`,
     count: 1,
   },
   {
@@ -508,7 +529,11 @@ function patchQuestions(text) {
     {
       name: "question detail",
       enabled: QUESTIONS.has("detail-size") || QUESTIONS.has("detail-color"),
-      re: new RegExp(`(\\b${ID}\\.question,${ID};[^]{0,100}?\\(\`pt-0\\.5 )text-foreground/85(\`,${ID}\\))`, "g"),
+      re: new RegExp(
+        `(\\b${ID}\\.question,${ID}(?:,${ID}){0,6};(?:if\\()?${ID}\\[\\d+\\]===${ID}\\?${ID}=${ID}\\[\\d+\\]:` +
+          `\\(${ID}=${ID}\\(\`pt-0\\.5 )text-foreground/85(\`,${ID}\\))`,
+        "g",
+      ),
       classes: `${QUESTIONS.has("detail-color") ? "text-secondary-label" : "text-foreground/85"}${QUESTIONS.has("detail-size") ? " text-xs" : ""}`,
     },
   ];
