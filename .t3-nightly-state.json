@@ -994,17 +994,28 @@
       "checkedAt": "2027-01-01T23:48:32.408Z",
       "profiles": 14,
       "failed": []
+    },
+    "b8d0f94d3dfa306afdf8f1873b668b887417b116:v0.1.19-nightly.20270101.7146": {
+      "checkedAt": "2027-01-02T00:35:00.985Z",
+      "profiles": 14,
+      "failed": []
+    },
+    "b8d0f94d3dfa306afdf8f1873b668b887417b116:v0.1.19-nightly.20270101.7137": {
+      "checkedAt": "2027-01-02T00:35:07.144Z",
+      "profiles": 14,
+      "failed": []
+    },
+    "b8d0f94d3dfa306afdf8f1873b668b887417b116:v0.1.19-nightly.20270101.7124": {
+      "checkedAt": "2027-01-02T00:35:13.840Z",
+      "profiles": 14,
+      "failed": []
     }
   },
   "lastScheduledAt": "2027-01-01T23:48:16.166Z",
   "latest": {
     "tag": "v0.1.19-nightly.20270101.7146",
-    "patch": "9347a449a4099ddde3c33fd79e94781ac5f8bb66",
-    "checkedAt": "2027-01-01T23:48:24.685Z",
-    "failed": [
-      "T3_COLLAPSE=ok-rows T3_TOOLS=small,box,short T3_THOUGHTS=italic,small,strong-line T3_QUESTIONS=heading-size,heading-color,detail-size,detail-color",
-      "T3_QUESTIONS=heading-size",
-      "T3_QUESTIONS=heading-color"
-    ]
+    "patch": "b8d0f94d3dfa306afdf8f1873b668b887417b116",
+    "checkedAt": "2027-01-02T00:35:00.985Z",
+    "failed": []
   }
 }
