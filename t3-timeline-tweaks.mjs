@@ -517,24 +517,28 @@ function padBundle(text, out, marker = MARKER, name = "bundle") {
   return out + marker + " ".repeat(original - patched);
 }
 
-function patchQuestions(text) {
+export function patchQuestions(text, options) {
   let out = text;
   const rules = [
     {
       name: "question heading",
-      enabled: QUESTIONS.has("heading-size") || QUESTIONS.has("heading-color"),
-      re: new RegExp(`(\\(\`min-w-0 )text-muted-foreground(\`,${ID}\\)[^]{0,240}?\\.header)`, "g"),
-      classes: `${QUESTIONS.has("heading-color") ? "text-foreground" : "text-muted-foreground"}${QUESTIONS.has("heading-size") ? " text-sm" : ""}`,
+      enabled: options.has("heading-size") || options.has("heading-color"),
+      re: new RegExp(
+        `(\\(\`min-w-0 )text-muted-foreground(\`,${ID}` +
+          `(?:\\?\`max-w-1/2 truncate\`:\`wrap-anywhere\`)?\\)[^]{0,240}?\\.header)`,
+        "g",
+      ),
+      classes: `${options.has("heading-color") ? "text-foreground" : "text-muted-foreground"}${options.has("heading-size") ? " text-sm" : ""}`,
     },
     {
       name: "question detail",
-      enabled: QUESTIONS.has("detail-size") || QUESTIONS.has("detail-color"),
+      enabled: options.has("detail-size") || options.has("detail-color"),
       re: new RegExp(
         `(\\b${ID}\\.question,${ID}(?:,${ID}){0,6};(?:if\\()?${ID}\\[\\d+\\]===${ID}\\?${ID}=${ID}\\[\\d+\\]:` +
           `\\(${ID}=${ID}\\(\`pt-0\\.5 )text-foreground/85(\`,${ID}\\))`,
         "g",
       ),
-      classes: `${QUESTIONS.has("detail-color") ? "text-secondary-label" : "text-foreground/85"}${QUESTIONS.has("detail-size") ? " text-xs" : ""}`,
+      classes: `${options.has("detail-color") ? "text-secondary-label" : "text-foreground/85"}${options.has("detail-size") ? " text-xs" : ""}`,
     },
   ];
   for (const { name, enabled, re, classes } of rules) {
@@ -664,7 +668,7 @@ function patchArchive(archive) {
   return {
     timeline: { ...archive, patched: patchText(archive.text) },
     startPage: { ...archive.startPage, ...patchStartPage(archive.startPage.text) },
-    ...(questions && { questions: { ...questions, patched: patchQuestions(questions.text) } }),
+    ...(questions && { questions: { ...questions, patched: patchQuestions(questions.text, QUESTIONS) } }),
   };
 }
 

@@ -6,7 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
-import { patchStartPage, TURN_PATCH, TURN_TOGGLE_PATCH } from "../t3-timeline-tweaks.mjs";
+import { patchQuestions, patchStartPage, TURN_PATCH, TURN_TOGGLE_PATCH } from "../t3-timeline-tweaks.mjs";
 
 const boot = `<script>
   (() => {
@@ -152,6 +152,31 @@ test("boot patch rejects inline scripts it cannot strip safely", () => {
   assert.throws(() => patchStartPage(boot.replace('"white"', "`old\n  new`")), /safe start page boot script/);
   assert.throws(() => patchStartPage(boot.replace('"white"', '"old\\\n  new"')), /safe start page boot script/);
   assert.throws(() => patchStartPage(boot + boot), /matched 2x, expected 1x/);
+});
+
+const questionHeading = (layout, style = "text-muted-foreground") =>
+  `h.jsx(\`span\`,{className:cx(\`min-w-0 ${style}\`,${layout}),dir:bidi(q.header),children:q.header})`;
+const inlineLayout = "collapsed?`max-w-1/2 truncate`:`wrap-anywhere`";
+const questionBundle = (source) => `${source}\n//# sourceMappingURL=question-card.js.map\n`;
+
+test("question heading size and color preserve the layout variable or inline conditional", () => {
+  for (const layout of ["layout", inlineLayout]) {
+    const source = questionBundle(questionHeading(layout));
+    for (const [option, style] of [
+      ["heading-size", "text-muted-foreground text-sm"],
+      ["heading-color", "text-foreground"],
+    ]) {
+      assert.equal(patchQuestions(source, new Set([option])).trimEnd(), questionHeading(layout, style));
+    }
+  }
+});
+
+test("question heading rejects an unrecognized layout or two recognized headings", () => {
+  const options = new Set(["heading-size"]);
+  const unrelated = questionHeading("collapsed?`truncate`:`wrap-anywhere`");
+  assert.throws(() => patchQuestions(questionBundle(unrelated), options), /matched 0x, expected 1x/);
+  const duplicate = `${questionHeading("layout")};${questionHeading(inlineLayout)}`;
+  assert.throws(() => patchQuestions(questionBundle(duplicate), options), /matched 2x, expected 1x/);
 });
 
 const turnHelpers = "var initial={expandedRunIds:new Set,autoExpandedRunId:null};" +
